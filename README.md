@@ -80,7 +80,7 @@ GroupL_CS4273Capstone/
 │       └── test_transcript.json
 └── frontend/
     ├── package.json      # Node packages
-    ├── Dockerfile.node   # Frontend docker configuration
+    ├── Dockerfile        # Frontend docker configuration
     ├── src/
     │   ├── app/
     │   │   ├── evaluate/
@@ -181,21 +181,25 @@ The backend listens on `http://localhost:5001` by default.
 
 Run frontend commands from `frontend`.
 
-The project is configured for pnpm, but npm can also install from the included lockfile.
+Prerequisites:
+
+- Node.js 24 LTS (the version used by `frontend/Dockerfile`).
+
+The frontend uses npm only. `package-lock.json` is the single lockfile, and the Docker build and CI install from it with `npm ci`. Do not use pnpm or yarn, because they create a separate lockfile that can drift from what is tested and shipped.
 
 ```sh
 cd frontend
-pnpm install
-pnpm dev
-```
-
-Alternative with npm:
-
-```sh
-cd frontend
-npm install
+npm ci
 npm run dev
 ```
+
+Use `npm install <package>` only when adding or upgrading a dependency, and commit the updated `package-lock.json`.
+
+Security checks:
+
+- `next`, `react`, and `react-dom` are pinned to exact patched versions. Upgrade them deliberately rather than through version ranges.
+- `overrides` in `package.json` forces patched versions of vulnerable transitive dependencies. Review and prune them when upgrading Next.js.
+- Run `npm audit --omit=dev` before releases. It should report no known vulnerabilities.
 
 Open:
 
@@ -206,8 +210,8 @@ http://localhost:3000
 Production-style local run:
 
 ```sh
-pnpm build
-pnpm start
+npm run build
+npm start
 ```
 
 The frontend builds its API base URL from:
@@ -559,7 +563,7 @@ Frontend lint:
 
 ```sh
 cd frontend
-pnpm lint
+npm run lint
 ```
 
 The `backend/tests/` folder contains a sample transcript and a manual shell script, but `test_manual.sh` still references older endpoints and should be updated before relying on it for endpoint verification.
