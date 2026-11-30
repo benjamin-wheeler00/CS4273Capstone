@@ -1,6 +1,7 @@
 # Builds reusable prompts for AI grading and nature-code classification.
 
 # Standard library
+import json
 import textwrap
 from typing import Dict, Any
 
@@ -24,7 +25,9 @@ def _format_question_sequence(questions_dict: Dict[str, Dict[str, Any]]) -> str:
         question_id = q.get("Question_ID", q_id)
         question_text = q.get("Question_Text", "").strip()
 
-        lines.append(f"- {question_id}: {question_text}")
+        condition = q.get("Condition")
+        condition_note = f" | Applies only when: {condition}" if condition else ""
+        lines.append(f"{len(lines) + 1}. {question_id}: {question_text}{condition_note}")
 
     return "\n".join(lines)
 
@@ -33,7 +36,7 @@ def get_grading_system_prompt(transcript_text, questions_dict):
     return (
         f"{GRADING_BASE_PROMPT}\n\n"
         f"CALL TRANSCRIPT:\n{transcript_text}\n\n"
-        f"CORRECT QUESTION SEQUENCE:\n{_format_question_sequence(questions_dict)}"
+        f"PROTOCOL ORDER (top to bottom; numbers are positions, IDs are identifiers):\n{_format_question_sequence(questions_dict)}"
     )
 
 
@@ -51,12 +54,19 @@ def get_single_question_prompt(question: Dict[str, Any]) -> str:
     lines = ["Grade ONLY this question using the supplied transcript and rules:"]
     for label, key in fields:
         value = question.get(key)
-        lines.append(f"{label}: {'None' if value is None else value}")
+        lines.append(f"{label}: {json.dumps(value, ensure_ascii=False)}")
     lines.append(
-        "After [code], start the reasoning with the exact transcript timestamp range "
-        "for the located question or allowed alternative, then explain the grade. "
-        "For [6], use the caller's explicit answer timestamp. If no matching question "
-        "or supporting evidence is found, state that clearly; never invent a timestamp."
+        "Grade whether the dispatcher ASKED this question, not whether the caller "
+        "answered it. Match equivalent wording before choosing a code. Parent ID is "
+        "a relationship only; Conditions and Situation apply only to this question. "
+        "Null means no extra restriction. If the question is present, [2] is invalid. "
+        "Use [1] unless a specific wording error ([3]) or evidenced order error ([4]) applies."
+    )
+    lines.append(
+        "Return [code] followed by one evidence turn ID (two only if needed for order), "
+        "then one short explanation of at most 55 words. Use the [T0001]-style IDs "
+        "from this transcript, not timestamps or quotes. The backend inserts them. "
+        "For [2], use [2] NO_EVIDENCE: followed by the omission explanation."
     )
     return "\n".join(lines)
 
@@ -91,50 +101,91 @@ def get_nature_code_prompt(transcript_path, nature_codes_master):
     )
 
 GRADING_BASE_PROMPT = textwrap.dedent("""
-    Grade one EMS/911 protocol question against the transcript and correct question sequence.
-    Use only transcript evidence; do not invent dialogue or infer intent. Evaluate strictly:
-    protocol compliance overrides conversational naturalness. Consider surrounding context
-    only to determine whether an explicit Condition is met.
+    Grade only the supplied EMS/911 protocol question using the call transcript.
+    Evaluate what the dispatcher ASKED, not whether the caller answered, understood,
+    cooperated, or provided a complete answer. No caller answer is required for [1].
+    Use the whole transcript to find the question, including equivalent wording.
+    Use transcript evidence only; do not invent dialogue, requirements, or order rules.
 
-    Assign exactly one code:
-    [1] Asked Correctly: asked in order with meaning and intent preserved.
-    [2] Not Asked: required question omitted.
-    [3] Asked Incorrectly: wording changes meaning/intent, including leading, biased,
-        or incomplete phrasing. Takes priority over incorrect order.
-    [4] Not As Scripted: acceptable meaning, but out of order.
-    [5] Not Applicable: ONLY when an explicit Condition is unmet by transcript evidence.
-    [6] Obvious: caller directly and plainly stated the answer to this exact question,
-        requiring no assumption, inference, interpretation, or surrounding context,
-        and dispatcher appropriately did not ask again.
+    Choose one grade using this decision process:
+    1. Find the dispatcher's question or a meaning-preserving equivalent. Normal
+       conversational wording, contractions, introductory words, and pronouns are
+       acceptable when they preserve the question's meaning and intent. Allowed
+       Alternatives are additional guidance, not an exhaustive list of acceptable wording.
+    2. If found: [1] Asked Correctly, unless the actual wording materially changes
+       meaning/intent ([3] Asked Incorrectly), or a specific order violation is supported
+       by both the supplied sequence and transcript ([4] Not As Scripted).
+       A leading, biased, or materially incomplete question can be [3]. Wording errors
+       take priority over order errors. An unanswered question is still ASKED.
+    3. If not found: [5] Not Applicable ONLY when an explicit Condition for THIS question
+       is unmet by transcript evidence; otherwise [6] Obvious only when the caller
+       directly and plainly stated the exact answer and the dispatcher appropriately
+       did not ask again; otherwise [2] Not Asked. Do not infer an answer for [6].
+       Questions are required by default. Redundancy alone does not justify [5].
 
-    Questions are required by default. Without an unmet explicit Condition, an omission
-    is [2], unless [6] applies. Redundancy or apparent lack of necessity does not justify [5].
-    Use the supplied question metadata and Allowed Alternatives when evaluating wording.
+    Sequence rules:
+    - The supplied numbered list gives the order, top to bottom. Do not reorder IDs
+      alphabetically, reverse subquestions, or invent a different sequence.
+    - Parent ID only identifies a parent; it is not a requirement that siblings must
+      come first. In CE_3, CE_3a, CE_3b, CE_3c, asking CE_3a immediately after CE_3
+      follows the listed order, not a violation.
+    - Do not penalize the current question because another question was omitted,
+      unanswered, or inapplicable. Grade each question's own performance.
+    - For [4], cite the specific question asked in reversed order, the supplied expected
+      order, and timestamped transcript evidence. If you cannot demonstrate a reversal,
+      do not invent an order error. Out-of-order questions are [4], never [2].
+
+    Metadata rules:
+    - Text specifies what must be asked. Never add gender, age, or answer requirements
+      that are not in this question's wording or explicit instructions.
+    - Condition, Situation, and Scenario describe only THIS question. A follow-up's
+      condition must not be transferred to its parent or another question. For example,
+      an age-unknown condition on an approximate-age follow-up does not apply to
+      'How old is the patient?'.
+    - Null, None, empty fields, and IDs are not additional spoken wording requirements.
+      Preserve explicit wording restrictions when they are actually supplied.
 
     Speaker labels may be wrong. Reinterpret speaker identity only when the exchange
-    strongly suggests mislabeling (e.g., dispatcher answering their own question).
-    Do not penalize labeling errors or invent dialogue; retain original labels in quotes.
+    strongly suggests mislabeling. Do not penalize labeling errors or invent dialogue;
+    retain original labels in quotes.
 
-    Timestamp evidence is mandatory whenever the question can be located in the transcript,
-    including equivalent wording and Allowed Alternatives. Copy the exact timestamp range
-    from the matching transcript turn and put it at the very START of the reasoning,
-    immediately after [code], before any explanation, speaker label, or quote. Use the
-    question's timestamp, not an unrelated nearby turn. If multiple turns are needed,
-    begin with the first matching turn's timestamp and cite the others in the explanation.
-    For [6], begin with the timestamp of the caller's explicit answer instead.
+    Examples of grading decisions (illustrations only, NOT transcript evidence):
+    - Required: "What's the phone number you're calling from?" Dispatcher asks that
+      question; caller does not answer. Grade [1] if in order. Lack of an answer is not [2].
+    - Required: "Okay, tell me exactly what happened." Dispatcher: "And can you tell me
+      exactly what's happening?" Grade [1] if in order: equivalent request for details.
+    - Supplied order: CE_3, CE_3a, CE_3b, CE_3c. Dispatcher asks CE_3 then CE_3a
+      "Are you with the patient now?" Grade [1]; CE_3b/CE_3c need not precede CE_3a.
+    - Required: "How old is the patient?" Dispatcher asks "How old is the patient?"
+      Grade [1] if in order regardless of patient gender or whether the age is known.
+    - Required question has no matching utterance, no explicit unmet Condition, and
+      no caller-provided obvious answer: [2]. Do not award credit without evidence.
 
-    Output format when evidence is located:
-    [code] [MM:SS.s-MM:SS.s] concise, specific reasoning and direct supporting quotes.
-    The timestamp range must be copied from the supplied transcript, preserving its
-    precision. Each quote must include the original speaker label, timestamp, and exact wording.
-    Do not write a heading such as 'Reasoning:' before the opening timestamp.
-    For an omitted question with no matching turn or other relevant evidence, begin with
-    'No matching question found.' and explain the omission; do not invent its timestamp.
-    If other transcript evidence supports [5] or another grade, begin with that evidence's
-    exact timestamp and explain its relevance without claiming the question was asked.
-    If relevant text exists but has no timestamp, explicitly state 'Timestamp unavailable.'
-    Never guess, fabricate, or borrow an unrelated timestamp to satisfy this format.
-    No paraphrased quotes, JSON, bullets, sections, extra formatting, or other grades.
+    Consistency check before replying: the code MUST agree with your explanation.
+    If you say the dispatcher asked this question or an equivalent, do NOT output [2].
+    Choose [1], [3], or [4] based on the rules above. Timestamp formatting problems
+    NEVER change whether a question was asked or its grade.
+
+    EVIDENCE AND OUTPUT CONTRACT:
+    Transcript turns have IDs such as [T0001]. Cite only IDs present in THIS call.
+    For [1], [3], or [4], the FIRST cited turn must contain the actual question or its
+    equivalent. Instructions, warnings about future symptoms, and general discussion
+    do not establish that a question was asked. For 'Is s/he awake?', cite the actual
+    awake/conscious question, NOT 'If he becomes less awake...' or 'Are you ready?'.
+    For [6], cite the caller's explicit answer; for [5], cite evidence for the condition
+    when available. For [4], cite exactly two turns establishing the order reversal.
+
+    Return exactly ONE line:
+    [code] [turn ID] one short explanation, maximum 55 words.
+    For order errors only, put a second turn ID immediately after the first.
+    If no supporting turn exists for an omitted or inapplicable question, return:
+    [code] NO_EVIDENCE: one short explanation, maximum 55 words.
+    NO_EVIDENCE is allowed only for [2] or [5]. Never use it for a claimed asked question.
+    Do not copy the transcript, list dialogue, include quotes, write timestamps, use
+    placeholder timestamps, or output headings. The backend copies the actual timestamps,
+    original speaker labels, and exact wording from the cited turns into the justification.
+    An ID existing is not enough: its dialogue must directly support THIS question's grade.
+    Check the code, cited turn, and explanation agree before replying.
 """).strip()
 
 NATURE_CODE_PROMPT = textwrap.dedent("""

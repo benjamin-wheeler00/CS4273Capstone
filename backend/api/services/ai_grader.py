@@ -15,6 +15,7 @@ from api.services.prompts import get_grading_system_prompt, get_single_question_
 from api.services.ollama_handler import chat_ollama
 from api.services.nature_codes import load_nature_code_questions, get_nature_codes_master
 from api.services.text_handler import json_to_text
+from api.services.grading_evidence import prepare_evidence, verified_reasoning
 
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
 PER_QUESTION_MAX_RETRIES = 3
@@ -78,17 +79,14 @@ def ai_grade_per_question(
     dispatcher_name: str = "dispatcher",
 ) -> Dict[str, Dict[str, str]]:
     """Grade each question with shared evidence and an independent chat."""
-    system_prompt = get_grading_system_prompt(transcript_text, questions_dict)
+    annotated_transcript, evidence_turns = prepare_evidence(transcript_text)
+    system_prompt = get_grading_system_prompt(annotated_transcript, questions_dict)
     # Use the actual dispatcher label and keep turns separate from caller speech.
     dispatcher_turns = []
-    for line in transcript_text.splitlines():
-        turn = re.fullmatch(r"\[([^\]]+)\]\s+([^:]+):\s*(.*)", line)
-        if (
-            turn
-            and turn.group(2).strip().casefold() == dispatcher_name.strip().casefold()
-            and turn.group(2).strip().casefold() != "caller"
-        ):
-            dispatcher_turns.append((line, turn.group(3)))
+    for reference, turn in evidence_turns.items():
+        if (turn.speaker.strip().casefold() == dispatcher_name.strip().casefold()
+                and turn.speaker.strip().casefold() != "caller"):
+            dispatcher_turns.append((reference, turn.text))
 
     print(f"[SYSTEM]\n{system_prompt}\n")
 
@@ -118,14 +116,16 @@ def ai_grade_per_question(
             print(f"[DIRECT SEARCH] Evidence: {exact_match}")
             user_message += (
                 "\n\nDirect text search found the exact listed question in the dispatcher's dialogue."
-                f"\nSupporting transcript quote: {exact_match}"
+                f"\nSupporting transcript turn ID: {exact_match}"
                 "\nUse this as positive evidence that the question was stated; still evaluate "
                 "order, conditions, and all other grading rules. This search is only an aid: "
                 "absence of an exact match is not evidence of omission or incorrect wording "
                 "and must not count against any question. Accept equivalent wording and "
                 "allowed alternatives under the existing rules."
-                " Start the reasoning immediately after [code] with the exact timestamp "
-                "range of the matching question turn shown above, before any explanation."
+                " Cite this turn ID immediately after [code], before the short explanation. "
+                "This question is present, so do not grade it [2] Not Asked. A missing "
+                "caller answer or timestamp-format issue does not negate that it was asked. "
+                "Use [1] unless a specific wording error [3] or evidenced order error [4] applies."
             )
         else:
             print(
@@ -142,48 +142,49 @@ def ai_grade_per_question(
         ]
 
         grade_code = None
-        reasoning = ""
-
+        accepted_code = None
+        reasoning = None
+        # Bound generation and explicitly reserve context for the transcript and rules.
+        options = {"seed": 42, "temperature": 0, "num_predict": 240,
+                   "num_ctx": int(os.getenv("AI_GRADING_CONTEXT_SIZE", "16384"))}
         for attempt in range(PER_QUESTION_MAX_RETRIES):
-            response = chat_ollama(messages)
+            response = chat_ollama(messages, options=options)
             print(f"[OLLAMA]\n{response}\n")
-
-            grade_code, reasoning = _extract_grade_and_reasoning(response)
-
-            if grade_code:
-                grade_details[question_id] = {
-                    "code": grade_code,
-                    "reasoning": reasoning,
-                }
-                break
-
-            invalid_reply = (response or "").strip()
-            if invalid_reply:
-                messages.append({"role": "assistant", "content": invalid_reply})
+            candidate_code, candidate_reasoning = _extract_grade_and_reasoning(response)
+            if candidate_code and accepted_code is None:
+                accepted_code = candidate_code
+            grade_code = accepted_code
+            if candidate_code and candidate_code == accepted_code:
+                reasoning = verified_reasoning(
+                    candidate_reasoning, candidate_code, evidence_turns, exact_match, question_text
+                )
+                if reasoning:
+                    break
 
             if attempt < PER_QUESTION_MAX_RETRIES - 1:
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": (
-                            "Reply again for this question only. Begin with one grade [1]-[6], "
-                            "then start the reasoning with the exact transcript timestamp "
-                            "range of the located question or allowed alternative (for [6], "
-                            "the caller's explicit answer). Place it before all explanation. "
-                            "Include concise reasoning and exact supporting quotes with "
-                            "original speaker labels and timestamps. If no question or "
-                            "supporting evidence can be located, explicitly say so; never "
-                            "invent a timestamp. Follow the system grading rules."
-                        ),
-                    }
-                )
-            print("=== RETRYING ===")
+                # Do not feed a transcript dump back into the model as conversation history.
+                messages.append({"role": "user", "content": (
+                    "The justification was invalid. Return one line only: [code] followed "
+                    "by a real [T0001]-style turn ID and an explanation of at most 55 words. "
+                    "Do not copy dialogue, quote text, write timestamps, or use placeholders. "
+                    "The cited turn must directly support this question; for asked grades "
+                    "cite the actual question, not a later instruction or unrelated speech. "
+                    "Use two IDs only to demonstrate an order error. For [2] or [5] without "
+                    "supporting evidence, use NO_EVIDENCE: instead of an ID. "
+                    + (f"Keep the already selected grade [{accepted_code}]; correct only "
+                       "the evidence and explanation. " if accepted_code else "")
+                    + (f"The exact question was found at {exact_match}; cite that ID first."
+                       if exact_match and accepted_code in {"1", "3", "4"} else "")
+                )})
 
-        if not grade_code:
-            grade_details[question_id] = {
-                "code": "5",
-                "reasoning": FALLBACK_REASONING,
-            }
+        grade_details[question_id] = {
+            "code": grade_code or "5",
+            "reasoning": reasoning or (
+                "Supporting evidence could not be verified. The AI grade is retained; "
+                "review this question manually."
+                if grade_code else FALLBACK_REASONING
+            ),
+        }
 
     return grade_details
 
