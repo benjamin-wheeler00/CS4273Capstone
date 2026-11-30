@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ChevronDown,
   ChevronLeft,
@@ -20,6 +21,7 @@ import {
 import PlayerController, { PlayerControllerHandle } from "./PlayerController/PlayerController";
 import exportRecord, { PrintCallRecord, TranscriptData } from "./PrintRecord";
 import {
+  deleteCall,
   fetchDispatcherRecordDetails,
   fetchGradeFile,
   fetchNatureCodeGradeTemplate,
@@ -381,6 +383,10 @@ const DispatcherDetails = ({
   startDate,
   endDate,
 }: DispatcherDetailsProps) => {
+  const router = useRouter();
+  const [isDeletingCall, setIsDeletingCall] = useState(false);
+  const [deleteCallError, setDeleteCallError] = useState("");
+
   /* -------- State -------- */
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isEditingGrades, setIsEditingGrades] = useState(false);
@@ -1110,6 +1116,21 @@ const DispatcherDetails = ({
   };
 };
 
+const handleDeleteCall = async () => {
+  if (!currentRecord || isDeletingCall || isRegrading || isGradeSaving || isTranscriptSaving) return;
+  if (!window.confirm(`Delete call "${currentRecord.name}"? This permanently deletes its audio, transcript, grades, and other call files. This cannot be undone.`)) return;
+  setIsDeletingCall(true);
+  setDeleteCallError("");
+  try {
+    await deleteCall(activeDispatcher.id, currentRecord.name);
+    router.replace(backHref);
+    router.refresh();
+  } catch (error) {
+    setDeleteCallError(error instanceof Error ? error.message : "Could not delete the call.");
+    setIsDeletingCall(false);
+  }
+};
+
 const handlePrintCurrent = async () => {
   if (!currentTranscript) return;
   const record = await buildPrintRecord(currentTranscript);
@@ -1304,7 +1325,7 @@ const handlePrintAll = async () => {
             </button>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={handlePrintCurrent}
               disabled={!currentTranscript || !currentGrade}
@@ -1312,6 +1333,15 @@ const handlePrintAll = async () => {
             >
               Print This Call
             </button>
+            <button
+              type="button"
+              onClick={handleDeleteCall}
+              disabled={!currentRecord || isDeletingCall || isRegrading || isGradeSaving || isTranscriptSaving}
+              className="inline-flex items-center justify-center rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 shadow-sm hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isDeletingCall ? "Deleting..." : "Delete Call"}
+            </button>
+            {deleteCallError && <p role="alert" className="text-sm text-red-700">{deleteCallError}</p>}
             {transcripts.filter((t) => grades[t]).length > 1 && (
               <button
                 onClick={handlePrintAll}

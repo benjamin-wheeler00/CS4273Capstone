@@ -1,369 +1,129 @@
 "use client";
-import React, { useEffect, useRef, useState } from "react";
-import { uploadFileForAnalysis, uploadTranscriptForAnalysis } from "@/lib/api";
-import ProgressModal from "./ProgressModal";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { fetchNatureCodeOptions, NatureCodeOption } from "@/lib/api";
+import { jobRecordUrl, useProcessingQueue } from "./ProcessingQueue";
 
-interface UploadTarget {
-  dispatcherId: string;
-  recordName: string;
+interface PendingFile {
+  id: string;
+  file: File;
+  natureCode: string;
+  uploading?: boolean;
+  error?: string;
 }
 
-const UploadFileContainer = () => {
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+export default function UploadFileContainer() {
+  const { jobs, enqueue, error: queueError } = useProcessingQueue();
+  const [files, setFiles] = useState<PendingFile[]>([]);
+  const [options, setOptions] = useState<NatureCodeOption[]>([]);
+  const [error, setError] = useState("");
   const [dragActive, setDragActive] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploadProgress, setUploadProgress] = useState<string>("");
-  const [progressPercentage, setProgressPercentage] = useState<number>(0);
-  const [totalStartTime, setTotalStartTime] = useState<number | null>(null);
-  const [currentFileStartTime, setCurrentFileStartTime] = useState<number | null>(null);
-  const [elapsedNow, setElapsedNow] = useState<number>(Date.now());
-  const router = useRouter();
-  // Define allowed file types
-  const allowedTypes = [".zip", ".json"];
-
-  const handleFileSelect = (files: FileList | null) => {
-    if (!files) return;
-
-    const validFiles: File[] = [];
-    const invalidFiles: string[] = [];
-
-    Array.from(files).forEach((file) => {
-      const fileExtension = "." + file.name.split(".").pop()?.toLowerCase();
-      if (allowedTypes.includes(fileExtension)) {
-        validFiles.push(file);
-      } else {
-        invalidFiles.push(file.name);
-      }
-    });
-
-    if (invalidFiles.length > 0) {
-      alert(
-        `The following files are not supported: ${invalidFiles.join(
-          ", "
-        )}\n\nOnly ${allowedTypes.join(", ")} files are allowed.`
-      );
-    }
-
-    setSelectedFiles((prev) => [...prev, ...validFiles]);
-  };
-
-  const handleDrag = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.type === "dragenter" || e.type === "dragover") {
-      setDragActive(true);
-    } else if (e.type === "dragleave") {
-      setDragActive(false);
-    }
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(false);
-
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFileSelect(e.dataTransfer.files);
-    }
-  };
-
-  const removeFile = (index: number) => {
-    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const formatFileSize = (bytes: number) => {
-    if (bytes === 0) return "0 Bytes";
-    const k = 1024;
-    const sizes = ["Bytes", "KB", "MB", "GB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
-  };
+  const [submitting, setSubmitting] = useState(false);
+  const [bulkCode, setBulkCode] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const submittingRef = useRef(false);
+  const nextFileId = useRef(0);
 
   useEffect(() => {
-    if (!isUploading) return;
+    let active = true;
+    fetchNatureCodeOptions().then((result) => { if (active) setOptions(result); })
+      .catch(() => { if (active) setError("Could not load nature codes. Refresh to try again."); });
+    return () => { active = false; };
+  }, []);
 
-    const intervalId = window.setInterval(() => {
-      setElapsedNow(Date.now());
-    }, 1000);
-
-    return () => window.clearInterval(intervalId);
-  }, [isUploading]);
-
-  const formatElapsedTime = (ms: number | null) => {
-    if (!ms || ms < 0) return "00:00";
-
-    const totalSeconds = Math.floor(ms / 1000);
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-
-    if (hours > 0) {
-      return `${hours}:${minutes.toString().padStart(2, "0")}:${seconds
-        .toString()
-        .padStart(2, "0")}`;
-    }
-
-    return `${minutes.toString().padStart(2, "0")}:${seconds
-      .toString()
-      .padStart(2, "0")}`;
+  const addFiles = (list: FileList | null) => {
+    if (!list) return;
+    const valid = Array.from(list).filter((file) => /\.(zip|json)$/i.test(file.name));
+    if (valid.length !== list.length) setError("Only ZIP and JSON files can be added.");
+    // These IDs only identify local rows; they do not need browser cryptography.
+    const additions = valid.map((file) => ({
+      id: `pending-${++nextFileId.current}`,
+      file,
+      natureCode: bulkCode,
+    }));
+    setFiles((previous) => [...previous, ...additions]);
   };
 
-  const totalElapsedTime = formatElapsedTime(
-    totalStartTime ? elapsedNow - totalStartTime : null
-  );
-
-  const currentFileElapsedTime = formatElapsedTime(
-    currentFileStartTime ? elapsedNow - currentFileStartTime : null
-  );
-
-  // Handle one file end-to-end: transcribe (if zip), grade, and persist all in one call.
-  const uploadAndGradeFile = async (
-    file: File,
-    index: number,
-    total: number
-  ): Promise<UploadTarget> => {
-    setCurrentFileStartTime(Date.now());
-
-    const isZip = file.name.endsWith(".zip");
-    const isJson = file.name.endsWith(".json");
-
-    if (isZip) {
-      setUploadProgress(
-        `Transcribing and grading ${file.name} (${index + 1}/${total})...`
-      );
-      const result = await uploadFileForAnalysis(file);
-      const { dispatcherName } = result;
-
-      // Extract folder structure to build foldername
-      // Format: output/{dispatcherName}/{date}_{time}_{nature_code}/
-      // We need the last two path components for foldername
-      const pathParts = result.outputDestination
-        .replace(/\\/g, "/")
-        .split("/")
-        .filter((p: string) => p);
-      const folderName = pathParts[pathParts.length - 1];
-
-      setProgressPercentage(Math.round(((index + 1) / total) * 100));
-      return {
-        dispatcherId: dispatcherName,
-        recordName: folderName,
-      };
-    } else if (isJson) {
-      setUploadProgress(
-        `Grading ${file.name} (${index + 1}/${total})...`
-      );
-
-      // Read JSON file and send as request body
-      const fileContent = await file.text();
-      const jsonData = JSON.parse(fileContent);
-
-      const result = await uploadTranscriptForAnalysis(jsonData);
-      const { dispatcherName } = result;
-
-      // Extract folder structure to build foldername
-      // Format: output/{dispatcherName}/{date}_{time}_{nature_code}/
-      // We need the last two path components for foldername
-      const pathParts = result.outputDestination
-        .replace(/\\/g, "/")
-        .split("/")
-        .filter((p: string) => p);
-      const folderName = pathParts[pathParts.length - 1];
-
-      setProgressPercentage(Math.round(((index + 1) / total) * 100));
-      return {
-        dispatcherId: dispatcherName,
-        recordName: folderName,
-      };
-    } else {
-      throw new Error(`Unsupported file type: ${file.name}`);
-    }
-  };
-
-  const handleUpload = async () => {
-    if (selectedFiles.length === 0) {
-      alert("Please select at least one zip or json file to upload.");
-      return;
-    }
-
-    setIsUploading(true);
-    setProgressPercentage(0);
-    setUploadProgress("Processing files...");
-    const startedAt = Date.now();
-    setElapsedNow(startedAt);
-    setTotalStartTime(startedAt);
-    setCurrentFileStartTime(startedAt);
-
+  const submit = async () => {
+    if (submittingRef.current || !files.length || files.some((file) => !file.natureCode)) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    const batch = files.filter((file) => !file.uploading);
+    setFiles((previous) => previous.map((file) => batch.some((item) => item.id === file.id) ? { ...file, uploading: true, error: undefined } : file));
     try {
-      // Single unified upload + transcription + grading pipeline
-      let firstTarget: UploadTarget | null = null;
-      for (const [index, file] of selectedFiles.entries()) {
-        const target = await uploadAndGradeFile(file, index, selectedFiles.length);
-        if (!firstTarget) {
-          firstTarget = target;
+      for (const item of batch) {
+        try {
+          await enqueue(item.file, item.natureCode);
+          setFiles((previous) => previous.filter((file) => file.id !== item.id));
+        } catch (cause) {
+          setFiles((previous) => previous.map((file) => file.id === item.id ? { ...file, uploading: false, error: cause instanceof Error ? cause.message : "Upload failed. Try again." } : file));
         }
       }
-
-      setUploadProgress("Processing complete!");
-      setCurrentFileStartTime(null);
-
-      setTimeout(() => {
-        if (firstTarget) {
-          router.push(
-            `/records/${encodeURIComponent(firstTarget.dispatcherId)}/${encodeURIComponent(firstTarget.recordName)}`
-          );
-        }
-      }, 1000);
-    } catch (error) {
-      console.error("Upload error:", error);
-      alert(
-        `Error uploading files: ${
-          error instanceof Error ? error.message : "Unknown error"
-        }`
-      );
     } finally {
-      setIsUploading(false);
-      setUploadProgress("");
-      setTotalStartTime(null);
-      setCurrentFileStartTime(null);
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
-  return (
-    <div className="w-full max-w-2xl mx-auto p-6">
-      <div className="mb-4">
-        <h2 className="text-xl font-semibold mb-2">
-          Upload Zip and JSON Files
-        </h2>
-      </div>
-
-      {/* Drag and Drop Area */}
-      <div
-        className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
-          dragActive
-            ? "border-blue-500 bg-blue-50"
-            : "border-gray-300 hover:border-gray-400"
-        }`}
-        onDragEnter={handleDrag}
-        onDragLeave={handleDrag}
-        onDragOver={handleDrag}
-        onDrop={handleDrop}
-        onClick={() => fileInputRef.current?.click()}
-      >
-        <div className="space-y-2">
-          <svg
-            className="mx-auto h-12 w-12 text-gray-400"
-            stroke="currentColor"
-            fill="none"
-            viewBox="0 0 48 48"
-          >
-            <path
-              d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <p className="text-lg font-medium text-gray-700">
-            Drop zip and json files here, or click to browse
-          </p>
-          <p className="text-sm text-gray-500">Zip files (with transcription) or JSON files (pre-transcribed)</p>
-        </div>
-      </div>
-
-      {/* Hidden File Input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        accept=".zip,.json"
-        onChange={(e) => handleFileSelect(e.target.files)}
-        className="hidden"
-      />
-
-      {/* Selected Files List */}
-      {selectedFiles.length > 0 && (
-        <div className="mt-6">
-          <h3 className="text-lg font-medium mb-3">
-            Selected Files ({selectedFiles.length})
-          </h3>
-          <div className="space-y-2 max-h-60 overflow-y-auto">
-            {selectedFiles.map((file, index) => (
-              <div
-                key={index}
-                className="flex items-center justify-between p-3 bg-gray-50 rounded-lg"
-              >
-                <div className="flex-1">
-                  <p className="font-medium text-sm">{file.name}</p>
-                  <p className="text-xs text-gray-500">
-                    {formatFileSize(file.size)}
-                  </p>
-                </div>
-                <button
-                  onClick={() => removeFile(index)}
-                  className="text-red-500 hover:text-red-700 ml-2"
-                >
-                  <svg
-                    className="h-5 w-5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2"
-                      d="M6 18L18 6M6 6l12 12"
-                    />
-                  </svg>
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Upload Progress */}
-      {isUploading && (
-        <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-          <p className="text-sm text-blue-700 font-medium">{uploadProgress}</p>
-
-        </div>
-      )}
-
-      {/* Upload Button */}
-      <div className="mt-6">
-        <button
-          onClick={handleUpload}
-          disabled={selectedFiles.length === 0 || isUploading}
-          className={`w-full py-3 px-4 rounded-lg font-medium transition-colors ${
-            selectedFiles.length === 0 || isUploading
-              ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-              : "bg-blue-500 text-white hover:bg-blue-600"
-          }`}
-        >
-          {isUploading
-            ? "Processing Files..."
-            : `Upload${
-                selectedFiles.length > 0
-                  ? ` ${selectedFiles.length} file(s)`
-                  : ""
-              }`}
-        </button>
-      </div>
-      <ProgressModal
-        title={selectedFiles.length === 1 ? "Processing File" : "Processing Files"}
-        oneFile={selectedFiles.length === 1}
-        isOpen={isUploading}
-        progress={progressPercentage}
-        currentStep={uploadProgress}
-        elapsedTime={totalElapsedTime}
-        currentFileElapsedTime={currentFileElapsedTime}
-        showProgressBar={selectedFiles.length > 1}
-      />
+  return <div className="mx-auto w-full max-w-4xl space-y-5 px-6 pb-24">
+    <div>
+      <h2 className="text-xl font-semibold">Import calls</h2>
+      <p className="mt-1 text-sm text-gray-600">Add ZIP audio packages or JSON transcripts, select each call’s nature code, then queue them. No language processing starts before you submit.</p>
     </div>
-  );
-};
-
-export default UploadFileContainer;
+    <div className={`rounded-lg border-2 border-dashed p-8 text-center ${dragActive ? "border-blue-500 bg-blue-50" : "border-gray-300"}`}
+      onDragOver={(event) => { event.preventDefault(); setDragActive(true); }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={(event) => { event.preventDefault(); setDragActive(false); addFiles(event.dataTransfer.files); }}>
+      <p className="font-medium">Drop more ZIP or JSON files here anytime</p>
+      <button type="button" onClick={() => input.current?.click()} className="mt-3 rounded-md border px-4 py-2 text-sm hover:bg-gray-50">Browse files</button>
+      <input ref={input} type="file" multiple accept=".zip,.json" className="hidden" onChange={(event) => { addFiles(event.target.files); event.target.value = ""; }} />
+    </div>
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {files.length > 0 && <section className="space-y-3" aria-label="Files awaiting nature code selection">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="font-semibold">Ready to queue ({files.length})</h3>
+        <label className="text-sm">Apply nature code to all
+          <select value={bulkCode} disabled={!options.length} onChange={(event) => {
+            const value = event.target.value; setBulkCode(value);
+            setFiles((previous) => previous.map((file) => file.uploading ? file : { ...file, natureCode: value }));
+          }} className="ml-2 max-w-64 rounded border p-2">
+            <option value="">Select nature code</option>
+            {options.map((option) => <option key={option.id} value={option.id}>{option.id}: {option.name}</option>)}
+          </select>
+        </label>
+      </div>
+      <ul className="space-y-2">
+        {files.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+          <div className="min-w-0 flex-1"><p className="break-all text-sm font-medium">{item.file.name}</p>
+            <p className="text-xs text-gray-500">{item.uploading ? "Uploading to queue…" : `${(item.file.size / 1024).toFixed(1)} KB`}</p>
+            {item.error && <p role="alert" className="text-sm text-red-700">{item.error}</p>}
+          </div>
+          <label className="text-sm">Nature code
+            <select aria-label={`Nature code for ${item.file.name}`} value={item.natureCode} disabled={item.uploading || !options.length} onChange={(event) => {
+              const value = event.target.value; setFiles((previous) => previous.map((file) => file.id === item.id ? { ...file, natureCode: value } : file));
+            }} className="ml-2 max-w-64 rounded border p-2">
+              <option value="">Select nature code</option>
+              {options.map((option) => <option key={option.id} value={option.id}>{option.id}: {option.name}</option>)}
+            </select>
+          </label>
+          <button type="button" disabled={item.uploading} onClick={() => setFiles((previous) => previous.filter((file) => file.id !== item.id))} className="text-sm text-red-700 disabled:opacity-50">Remove</button>
+        </li>)}
+      </ul>
+      <button type="button" onClick={() => void submit()} disabled={submitting || files.some((file) => !file.natureCode) || !options.length} className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">{submitting ? "Adding files…" : `Queue ${files.length} file(s)`}</button>
+      <p className="text-xs text-gray-500">Queued files keep processing when you navigate away or refresh. Files not yet queued stay on this page only.</p>
+    </section>}
+    <section aria-label="Processing jobs" className="space-y-3">
+      <h3 className="font-semibold">Processing queue</h3>
+      {queueError && <p role="status" className="text-sm text-amber-700">{queueError}</p>}
+      {!jobs.length && <p className="text-sm text-gray-500">No files queued yet.</p>}
+      <ul className="space-y-2">
+        {[...jobs].reverse().map((job) => <li key={job.id} className="rounded-lg border p-3 text-sm">
+          <div className="flex flex-wrap justify-between gap-2"><span className="break-all font-medium">{job.filename}</span><span>{job.step}</span></div>
+          <p className="text-gray-600">Nature code: {options.find((option) => option.id === job.nature_code)?.name || job.nature_code}</p>
+          {job.error && <p className="text-red-700">{job.error}</p>}
+          {job.status === "completed" && <Link href={jobRecordUrl(job)} className="text-blue-700 underline">View graded call</Link>}
+        </li>)}
+      </ul>
+    </section>
+  </div>;
+}

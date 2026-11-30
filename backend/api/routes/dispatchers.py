@@ -1,5 +1,6 @@
 # Standard library
 import json
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -96,6 +97,33 @@ def is_visible_folder(path):
     Ignore temporary/hidden folders that start with an underscore.
     """
     return path.is_dir() and not path.name.startswith("_")
+
+
+@dispatchers_bp.route('/dispatchers/<string:name>/<string:record_name>', methods=['DELETE'])
+def delete_call(name, record_name):
+    """Delete one call folder, including its audio, transcript, grades and CDR."""
+    for component in (name, record_name):
+        if (not component.strip() or component in {".", ".."}
+                or component.startswith("_")
+                or any(char in component for char in '/\\:')
+                or component.endswith((".", " "))):
+            return jsonify(error="Invalid dispatcher or call name."), 400
+    try:
+        root = Path(OUTPUT_DIR).resolve()
+        agent = root / name
+        target = agent / record_name
+        # Verify the absolute deletion target is exactly one call inside this dispatcher.
+        if (agent.resolve().parent != root or target.resolve().parent != agent.resolve()
+                or agent.is_symlink() or target.is_symlink()
+                or getattr(agent, "is_junction", lambda: False)()
+                or getattr(target, "is_junction", lambda: False)()):
+            return jsonify(error="Invalid call path."), 400
+        if not target.is_dir():
+            return jsonify(error="Call not found."), 404
+        shutil.rmtree(target.resolve())
+        return jsonify(message="Call deleted."), 200
+    except OSError:
+        return jsonify(error="Could not delete the call. Please try again."), 500
 
 @dispatchers_bp.route('/dispatchers', methods=['GET'])
 def get_dispatchers():

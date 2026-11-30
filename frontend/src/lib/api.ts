@@ -113,68 +113,33 @@ type DispatcherSummaryItem = NonNullable<
 >[number];
 
 /**
- * Upload a JSON file to the API and get analysis results
+ * A staged upload processed asynchronously by the backend
  */
-export async function uploadFileForAnalysis(
-  file: File
-): Promise<UploadPipelineResponse> {
-  const formData = new FormData();
-  formData.append("file", file);
-
-  return postUploadRequest(formData);
+export interface UploadJob {
+  id: string;
+  filename: string;
+  nature_code: string;
+  status: "queued" | "processing" | "completed" | "failed";
+  step: string;
+  created_at: string;
+  error?: string;
+  result?: { outputDestination: string; dispatcherName: string };
 }
 
-export async function uploadTranscriptForAnalysis(
-  transcriptData: unknown
-): Promise<UploadPipelineResponse> {
-  return postUploadRequest(JSON.stringify(transcriptData), {
-    "Content-Type": "application/json",
-  });
-}
-
-async function postUploadRequest(
-  body: BodyInit,
-  headers?: HeadersInit
-): Promise<UploadPipelineResponse> {
-  const apiBaseUrl = getApiBaseUrl();
-
-  try {
-    const response = await fetch(`${apiBaseUrl}/api/upload`, {
-      method: "POST",
-      headers,
-      body,
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text().catch(() => response.statusText);
-      throw new Error(
-        `API error (${response.status}): ${errorText || response.statusText}`
-      );
-    }
-
-    // Handle different response types
-    const data = await response.json();
-
-    // If the response is a string, try to parse it
-    if (typeof data === "string") {
-      try {
-        return JSON.parse(data);
-      } catch {
-        throw new Error("Invalid response format from API");
-      }
-    }
-
-    return data;
-  } catch (error) {
-    // Handle network errors specifically
-    if (error instanceof TypeError && error.message.includes("fetch")) {
-      throw new Error(
-        `Failed to connect to API at ${apiBaseUrl}. Make sure the backend server is running on port ${API_PORT}.`
-      );
-    }
-    // Re-throw other errors
-    throw error;
+export async function uploadFileForAnalysis(file: File, natureCode: string): Promise<UploadJob> {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("nature_code", natureCode);
+  const response = await fetch(`${getApiBaseUrl()}/api/upload`, { method: "POST", body });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.error || `Upload failed (${response.status})`);
   }
+  return response.json();
+}
+
+export async function fetchUploadJobs(): Promise<UploadJob[]> {
+  return fetchJson<UploadJob[]>("/api/upload/jobs");
 }
 
 /**
@@ -311,6 +276,17 @@ export async function fetchDispatcherRecordDetails(
 
 export async function fetchGradeFile(filename: string): Promise<FileGrade> {
   return fetchJson<FileGrade>(`/api/files/${encodeURIComponent(filename)}`);
+}
+
+export async function deleteCall(dispatcherName: string, recordName: string): Promise<void> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/dispatchers/${encodeURIComponent(dispatcherName)}/${encodeURIComponent(recordName)}`,
+    { method: "DELETE" }
+  );
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.error || "Could not delete the call.");
+  }
 }
 
 export async function fetchBackendFile<T>(filename: string): Promise<T> {

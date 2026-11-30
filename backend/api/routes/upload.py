@@ -1,18 +1,19 @@
 # Standard library
 import json
-import os
 import shutil
 import zipfile
 import uuid
 from pathlib import Path
+from threading import Lock
 
 # Third-party
 from flask import Blueprint, request, jsonify
-from pathvalidate import sanitize_filepath, sanitize_filename
+from pathvalidate import sanitize_filename
 
 # Local modules
 from api.services.ai_grader import grade_transcript_file
-from api.services.nature_codes import detect_nature_code
+from api.services.nature_codes import get_nature_codes_master
+from api.services.upload_jobs import UploadJobs
 from api.services.speaker_separation import speaker_separation
 from api.services.text_handler import extract_info_from_cdr
 from api.services.whisperx_transcriber import get_transcriber
@@ -31,30 +32,6 @@ def create_temp_upload_dir():
     temp_dir = OUTPUT_DIR / "_tmp" / uuid.uuid4().hex
     temp_dir.mkdir(parents=True, exist_ok=True)
     return temp_dir
-
-def get_upload_input(upload_request):
-    """
-    Determine whether the request contains a ZIP file or a JSON transcript body.
-    """
-    if 'file' not in upload_request.files:
-        if upload_request.is_json:
-            print("Json detected")
-            return "json", None, None, None
-
-        print("No file or json provided")
-        return None, None, None, "No file or json provided"
-
-    file = upload_request.files['file']
-    if file.filename == '':
-        print("No file provided")
-        return None, None, None, "No file selected"
-
-    filename, file_extension = os.path.splitext(file.filename)
-    print(f"File detected. Name: {filename}. Extension: {file_extension}")
-    if file_extension == '.zip':
-        return "zip", file, filename, None
-
-    return None, None, None, "Unsupported file type"
 
 def extract_zip_to_temp(file, filename, temp_path):
     """
@@ -133,17 +110,16 @@ def process_zip_upload(file, filename, temp_path):
         "transcript_path": transcript_path,
     }, None
 
-def process_json_upload(upload_request, temp_path):
+def process_json_upload(transcript_data, temp_path):
     """
     Save a JSON transcript body into the temp folder for the grading pipeline.
     """
     print("Processing json")
-    transcript_data = upload_request.get_json()
     date = transcript_data.get("date")
     time = transcript_data.get("time")
     agent_name = (
         transcript_data.get("agent_name") or
-        transcript_data.get("speakers", [None])[0]
+        (transcript_data.get("speakers") or [None])[0]
     )
     print(f"Info extracted from transcript: Date={date}, Time={time}, Agent={agent_name}")
 
@@ -160,35 +136,17 @@ def process_json_upload(upload_request, temp_path):
         "transcript_path": transcript_path,
     }, None
 
-def process_upload_content(input_type, file, filename, upload_request, temp_path):
-    """
-    Process upload input into a transcript file plus record metadata.
-    """
-    if input_type == "zip":
-        return process_zip_upload(file, filename, temp_path)
-
-    if input_type == "json":
-        return process_json_upload(upload_request, temp_path)
-
-    print("Both zip and json handlers skipped")
-    return None, "No file or json provided"
-
-def grade_upload_transcript(transcript_path, temp_path):
-    """
-    Detect the nature code and grade the uploaded transcript.
-    """
-    print("Detecting nature code with AI")
-    nature_code_id, nature_code_name, nature_code_reasoning = detect_nature_code(transcript_path)
-    print(f"Detected nature code: [{nature_code_id}] {nature_code_name}\nReasoning: {nature_code_reasoning}")
-
+def grade_upload_transcript(transcript_path, temp_path, nature_code_id):
+    """Grade using the operator-selected protocol, without AI classification."""
+    nature_code_name = get_nature_codes_master()[nature_code_id].get("nature_code_name", "")
     response, grades_path = grade_transcript_file(
-        nature_code_id,
-        transcript_path,
-        temp_path,
-        nature_code_reasoning=nature_code_reasoning,
+        nature_code_id, transcript_path, temp_path,
+        nature_code_reasoning="Nature code selected manually before processing.",
     )
-
+    response["nature_code_source"] = "manual"
+    grades_path.write_text(json.dumps(response, indent=2), encoding="utf-8")
     return response, grades_path, nature_code_name
+
 
 def build_destination_paths(record_data, nature_code_name, grades_path):
     """
@@ -201,9 +159,8 @@ def build_destination_paths(record_data, nature_code_name, grades_path):
 
     safe_agent = sanitize_filename(agent_name, replacement_text="-")
     safe_folder = sanitize_filename(f"{date}_{time}_{nature_code_name}", replacement_text="-")
-    dest_dir = Path(
-        sanitize_filepath(base_dir / safe_agent / safe_folder, replacement_text="-")
-    )
+    # Sanitize user-controlled components, not the already configured root path.
+    dest_dir = base_dir / safe_agent / safe_folder
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     base_name = sanitize_filename(
@@ -237,10 +194,8 @@ def move_outputs_to_destination(source_dest_dict):
     Move generated upload files to their final destination paths.
     """
     for src, dst in source_dest_dict.items():
-        try:
-            shutil.move(src, dst)
-        except Exception as e:
-            print(f"Failed to move '{src}' to '{dst}': {e}")
+        shutil.move(src, dst)
+
 
 def cleanup_temp_dir(temp_path):
     """
@@ -251,56 +206,85 @@ def cleanup_temp_dir(temp_path):
     except Exception as e:
         print(f"Failed to remove temp directory '{temp_path}': {e}")
 
+def process_upload_job(job, progress):
+    input_path = Path(job["input_path"])
+    temp_path = input_path.parent
+    try:
+        if input_path.suffix.lower() == ".zip":
+            progress("Transcribing audio and separating speakers")
+            from werkzeug.datastructures import FileStorage
+            with input_path.open("rb") as handle:
+                record_data, error = process_zip_upload(FileStorage(handle), "archive.zip", temp_path)
+        else:
+            progress("Reading transcript")
+            record_data, error = process_json_upload(json.loads(input_path.read_text(encoding="utf-8-sig")), temp_path)
+        if error:
+            raise ValueError(error)
+        if not all(record_data.get(key) for key in ("date", "time", "agent_name")):
+            raise ValueError("The call must include a date, time, and dispatcher name.")
+        progress("Grading questions")
+        response, grades_path, nature_name = grade_upload_transcript(
+            record_data["transcript_path"], temp_path, job["nature_code"])
+        progress("Saving record")
+        dest_dir, paths = build_destination_paths(record_data, nature_name, grades_path)
+        move_outputs_to_destination(paths)
+        return {"outputDestination": str(dest_dir), "dispatcherName": record_data["agent_name"]}
+    finally:
+        cleanup_temp_dir(temp_path)
+
+
+_job_queue = None
+_job_lock = Lock()
+
+
+def get_job_queue():
+    global _job_queue
+    with _job_lock:
+        if _job_queue is None:
+            _job_queue = UploadJobs(OUTPUT_DIR / "_jobs", process_upload_job)
+        return _job_queue
+
+
+@upload_bp.route('/upload/jobs', methods=['GET'])
+def list_upload_jobs():
+    return jsonify(get_job_queue().list())
+
+
 @upload_bp.route('/upload', methods=['POST'])
 def upload():
-    """
-    Accepts a .zip file or JSON transcript body.
-
-    Transcribes zip contents (if provided), grades transcription.
-
-    Response: JSON with success message and record folder name.
-    """
+    """Stage a file and return immediately; no language processing runs in this request."""
     temp_path = None
-
     try:
-        print("Upload endpoint called")
-
-        input_type, file, filename, error = get_upload_input(request)
-        if error:
-            return jsonify({'error': error}), 400
-
+        nature_code = request.form.get("nature_code") or request.args.get("nature_code")
+        if not nature_code or nature_code == "0" or nature_code not in get_nature_codes_master():
+            return jsonify(error="Select a valid nature code before processing."), 400
+        file = request.files.get("file")
+        if file:
+            filename = file.filename or ""
+            extension = Path(filename).suffix.lower()
+            if extension not in {".zip", ".json"}:
+                return jsonify(error="Only ZIP and JSON files are supported."), 400
+        elif request.is_json:
+            filename, extension = "transcript.json", ".json"
+        else:
+            return jsonify(error="No file or JSON transcript provided."), 400
         temp_path = create_temp_upload_dir()
-        record_data, error = process_upload_content(
-            input_type,
-            file,
-            filename,
-            request,
-            temp_path,
-        )
-        if error:
-            return jsonify({'error': error}), 400
-
-        response, grades_path, nature_code_name = grade_upload_transcript(
-            record_data["transcript_path"],
-            temp_path,
-        )
-
-        dest_dir, source_dest_dict = build_destination_paths(
-            record_data,
-            nature_code_name,
-            grades_path,
-        )
-        move_outputs_to_destination(source_dest_dict)
-
-        return jsonify({
-            'outputDestination': str(dest_dir),
-            'dispatcherName': record_data["agent_name"],
-            'grades': response,
-        })
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        input_path = temp_path / f"input{extension}"
+        if file:
+            file.save(input_path)
+        else:
+            input_path.write_text(json.dumps(request.get_json()), encoding="utf-8")
+        if extension == ".json":
+            data = json.loads(input_path.read_text(encoding="utf-8-sig"))
+            if not isinstance(data, dict) or not isinstance(data.get("segments"), list):
+                raise ValueError("JSON transcript must contain a segments array.")
+        job = get_job_queue().enqueue(filename, nature_code, input_path)
+        temp_path = None  # Ownership passes to the background worker.
+        return jsonify(job), 202
+    except (ValueError, UnicodeError) as error:
+        return jsonify(error=str(error)), 400
+    except Exception as error:
+        return jsonify(error=str(error)), 500
     finally:
-        if temp_path and temp_path.exists():
+        if temp_path is not None:
             cleanup_temp_dir(temp_path)

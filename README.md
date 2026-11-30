@@ -4,10 +4,10 @@
 
 The EMS Call Analysis Tool helps review emergency medical dispatch calls for protocol compliance. It supports a complete local workflow:
 
-1. Upload a zipped call package or an existing transcript JSON.
-2. Transcribe audio with WhisperX when a WAV file is provided.
-3. Separate dispatcher and caller speech with diarization plus transcript heuristics.
-4. Detect the call's EMS nature code with a local Ollama model.
+1. Add a zipped call package or an existing transcript JSON.
+2. Select its EMS nature code manually and queue it for background processing.
+3. Transcribe audio with WhisperX when a WAV file is provided.
+4. Separate dispatcher and caller speech with diarization plus transcript heuristics.
 5. Grade each required protocol question with local AI grading.
 6. Save the audio, CDR, transcript, and grades in a dispatcher-organized output folder.
 7. Review records in the frontend dashboard, edit transcripts or grades, change nature codes, regrade records, and print call reports.
@@ -110,7 +110,7 @@ Important runtime folders and files:
 - Next.js 15, React 19, TypeScript, and Tailwind CSS for the frontend.
 - WhisperX for speech-to-text transcription and timestamp alignment.
 - pyannote/WhisperX diarization for speaker separation.
-- Ollama with `llama3.1:8b` for local nature-code detection and per-question grading.
+- Ollama with `llama3.1:8b` for per-question grading; operators choose the nature code before processing.
 - Docker Compose for containerized and offline deployment.
 
 ### Backend Setup
@@ -235,7 +235,7 @@ docker compose up
 - Dispatcher dashboard with station grade, dispatcher grades, date filtering, searching, and sorting.
 - Record review pages with call navigation, audio playback, synchronized transcript display, and grade details.
 - Upload workflow for `.zip` call packages and `.json` transcripts.
-- Full audio pipeline for ZIP uploads: CDR parsing, WhisperX transcription, speaker separation, nature-code detection, AI grading, and record storage.
+- Full audio pipeline for ZIP uploads: CDR parsing, WhisperX transcription, speaker separation, manually selected nature code, AI grading, and record storage.
 - JSON transcript grading without audio transcription when a pre-transcribed call is available.
 - Grade editing, transcript editing, nature-code switching, question add/delete, and recalculated scores.
 - Regrade action that reruns AI grading against the current transcript and selected nature code.
@@ -250,9 +250,17 @@ docker compose up
 
 1. Start the backend and frontend.
 2. Open `http://localhost:3000/evaluate`.
-3. Upload one or more `.zip` or `.json` files.
-4. Wait for processing to finish.
-5. The frontend redirects to the first processed record.
+3. Add one or more `.zip` or `.json` files, then choose a nature code for each (or apply one to all).
+4. Click **Queue files**. The server accepts each file before any transcription or grading starts.
+5. Continue using the app, navigate to records, or add more files while jobs process in the background.
+6. Use **View graded call** in the queue when a job completes. There is no automatic redirect.
+
+The queue processes one upload at a time. A failed file does not stop later files. Job
+status and staged files are stored under `backend/output/_jobs` and `_tmp`, so refreshing
+or closing the browser does not stop accepted jobs. After a backend restart, waiting
+jobs resume when the queue is accessed; interrupted jobs are marked failed for review
+and can be uploaded again. Run one backend process for this local worker queue.
+Files awaiting selection must be queued before navigating away.
 
 ZIP upload requirements:
 
@@ -300,14 +308,14 @@ ZIP upload
   -> parse date, time, and dispatcher from CDR
   -> transcribe WAV with WhisperX
   -> run speaker separation
-  -> detect nature code
+  -> use the manually selected nature code
   -> grade transcript
   -> move CDR, audio, transcript, and grades into backend/output
 
 JSON upload
   -> create temp folder
   -> save request body as transcript.json
-  -> detect nature code
+  -> use the manually selected nature code
   -> grade transcript
   -> move transcript and grades into backend/output
 ```
@@ -330,9 +338,11 @@ JSON-only uploads do not create CDR or audio files.
 - `speaker_separation.py` aligns the transcript, runs diarization, assigns word speakers, then labels the likely dispatcher based on question-heavy speech.
 - `text_handler.py` converts transcript JSON into prompt text and extracts CDR metadata.
 
-### Nature-Code Detection
+### Nature-Code Selection
 
-`nature_codes.py` loads `nature_codes_master.json`, formats available nature codes into a prompt, and asks Ollama to return a valid bracketed nature-code ID. The detector retries invalid responses and falls back to Case Entry if it cannot get a valid nature code.
+Uploads require a valid nature-code dropdown selection before processing. The selected
+ID determines the question set and output folder name. AI nature-code detection is no
+longer called by the upload pipeline. Saved grades identify the selection as manual.
 
 ### Grading System
 
@@ -379,33 +389,21 @@ POST /api/upload
 
 Accepted inputs:
 
-- `multipart/form-data` with `file` containing a `.zip`.
-- JSON request body containing a transcript.
+- `multipart/form-data` with `file` containing a `.zip` or `.json` and a required `nature_code` ID.
+- JSON transcript body with the required ID in `?nature_code=ID`.
 
-Response:
+Missing or invalid codes are rejected before transcription, grading, or queueing.
+A successful upload returns HTTP **202** with a job object (`id`, `filename`,
+`nature_code`, `status`, `step`, `created_at`).
 
-```json
-{
-  "outputDestination": "output/Dispatcher/20260326_093424_Falls",
-  "dispatcherName": "Dispatcher",
-  "grades": {
-    "grader_type": "ai",
-    "grade_percentage": 82.4,
-    "detected_nature_code": {
-      "id": "17",
-      "name": "Falls"
-    },
-    "nature_code_reasoning": "...",
-    "total_questions": 27,
-    "case_entry_questions": 17,
-    "nature_code_questions": 10,
-    "questions_asked_correctly": 20,
-    "questions_missed": 7,
-    "timestamp": "2026-05-04T00:00:00Z",
-    "grades": {}
-  }
-}
+```http
+GET /api/upload/jobs
 ```
+
+Returns jobs with `queued`, `processing`, `completed`, or `failed` status. Completed
+jobs include `result.outputDestination` and `result.dispatcherName`; failed jobs
+include `error`. The frontend polls this endpoint and shows a nonblocking status panel
+on all pages. Processing does not require keeping the upload page open.
 
 ### Dispatchers
 
