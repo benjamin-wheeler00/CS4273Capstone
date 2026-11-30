@@ -1,3 +1,9 @@
+/* frontend/src/components/dispatcherList.tsx -------------------------------------------------------------------------------------------------------------------------------------------
+
+  This file contains the DispatcherList component for displaying a list of dispatchers.
+  It allows users to search, filter by date range, and sort dispatchers based on their overall grades and names.
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 "use client";
 
 import React, { useEffect, useState } from "react";
@@ -14,14 +20,19 @@ import {
 import { Input } from "@/components/ui/input";
 import { Dispatcher } from "@/types/dispatcher";
 
-type SortField = "grade" | "name";
-type SortDirection = "desc" | "asc";
+type SortField = "grade" | "name";   // Define the possible fields to sort by: "grade" or "name".
+type SortDirection = "desc" | "asc"; // Define the possible directions for sorting: "desc" (descending) or "asc" (ascending).
 
+// Define the query parameters for fetching dispatchers, including optional start and end dates.
 type DispatcherQueryParams = {
   startDate?: string;
   endDate?: string;
 };
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Function to normalize the dispatcher data received from the backend API.
+  It ensures that each dispatcher has a consistent structure and default values for missing fields.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const normalizeDispatchers = (
   backendDispatchers: DispatcherSummaryItem[]
 ): Dispatcher[] =>
@@ -40,11 +51,19 @@ const normalizeDispatchers = (
     grades: {},
   }));
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Function to compare two dispatchers by name in ascending order.
+  It uses localeCompare for case-insensitive comparison.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const compareByNameAsc = (
   a: Dispatcher & { overallGrade: number },
   b: Dispatcher & { overallGrade: number }
 ) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Function to sort dispatchers by overall grade in descending order.
+  If two dispatchers have the same grade, it falls back to comparing their names in ascending order.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const sortByGradeDescending = (
   a: Dispatcher & { overallGrade: number },
   b: Dispatcher & { overallGrade: number }
@@ -56,6 +75,10 @@ const sortByGradeDescending = (
   return compareByNameAsc(a, b);
 };
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Function to determine the color class for a given grade.
+  It returns a green color for grades >= 80, yellow for grades >= 50, and red for lower grades.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const gradeColor = (grade: number) =>
   grade >= 80
     ? "text-green-600"
@@ -63,6 +86,10 @@ const gradeColor = (grade: number) =>
       ? "text-yellow-500"
       : "text-red-600";
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Function to format a Date object into a string suitable for date input fields (YYYY-MM-DD).
+  It ensures that the month and day are always two digits by padding with leading zeros if necessary.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const formatDateInputValue = (date: Date): string => {
   const year = date.getFullYear();
   const month = `${date.getMonth() + 1}`.padStart(2, "0");
@@ -70,6 +97,10 @@ const formatDateInputValue = (date: Date): string => {
   return `${year}-${month}-${day}`;
 };
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  DispatcherList component that displays a list of dispatchers with search, date filtering, and sorting functionality.
+  It fetches dispatcher data from the backend API and allows users to view detailed records for each dispatcher.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const DispatcherList = () => {
   const pathname = usePathname();
   const router = useRouter();
@@ -88,10 +119,15 @@ const DispatcherList = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string>("");
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Function to load dispatchers from the backend API based on the provided query parameters.
+    It updates the state with the fetched dispatchers and handles loading and error states.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const loadDispatchers = async (params?: DispatcherQueryParams) => {
     setIsLoading(true);
     setErrorMessage("");
 
+    // Fetch dispatchers from the backend API using the provided query parameters.
     try {
       const data = await fetchDispatchers(params);
       const backendDispatchers = Array.isArray(data?.dispatchers)
@@ -101,6 +137,8 @@ const DispatcherList = () => {
       setStationGrade(
         typeof data?.stationGrade === "number" ? data.stationGrade : null
       );
+
+      // Normalize the backend dispatcher data and update the state with the normalized dispatchers.
       setDispatchers(normalizeDispatchers(backendDispatchers));
     } catch (error) {
       console.error("Error loading dispatchers:", error);
@@ -116,9 +154,13 @@ const DispatcherList = () => {
     }
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    useEffect hook to load dispatchers whenever the search parameters change.
+    It extracts the start and end dates from the URL search parameters and calls loadDispatchers with those dates.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   useEffect(() => {
-    const urlStartDate = searchParams.get("startDate") || "";
-    const urlEndDate = searchParams.get("endDate") || "";
+    const urlStartDate = searchParams.get("startDate") || ""; // Get the start date from the URL search parameters, defaulting to an empty string if not present.
+    const urlEndDate = searchParams.get("endDate") || "";     // Get the end date from the URL search parameters, defaulting to an empty string if not present.
 
     setStartDate(urlStartDate);
     setEndDate(urlEndDate);
@@ -128,49 +170,75 @@ const DispatcherList = () => {
     });
   }, [searchParams]);
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Function to update the URL search parameters for start and end dates.
+    It modifies the current URL without reloading the page, allowing for dynamic filtering of dispatchers.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const updateDateSearchParams = (
     nextStartDate?: string,
     nextEndDate?: string
   ) => {
+
+    // Create a new URLSearchParams object based on the current search parameters.
     const nextParams = new URLSearchParams(searchParams.toString());
 
+    // Update or delete the startDate and endDate parameters based on the provided values.
     if (nextStartDate) {
       nextParams.set("startDate", nextStartDate);
     } else {
       nextParams.delete("startDate");
     }
 
+    // Update or delete the endDate parameter based on the provided value.
     if (nextEndDate) {
       nextParams.set("endDate", nextEndDate);
     } else {
       nextParams.delete("endDate");
     }
 
+    // Convert the updated search parameters to a query string and replace the current URL with the new one.
     const queryString = nextParams.toString();
     router.replace(queryString ? `${pathname}?${queryString}` : pathname);
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle date search and clear actions, updating the URL search parameters accordingly.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const handleDateSearch = () => {
     updateDateSearchParams(startDate || undefined, endDate || undefined);
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle clearing the date search, resetting the start and end dates, and updating the URL search parameters.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const handleClearDateSearch = () => {
     setStartDate("");
     setEndDate("");
     updateDateSearchParams();
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Apply a quick date range, updating the start and end dates and the URL search parameters.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const applyQuickRange = (nextStartDate: string, nextEndDate: string) => {
     setStartDate(nextStartDate);
     setEndDate(nextEndDate);
     updateDateSearchParams(nextStartDate, nextEndDate);
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle quick date range searches for Today, Last 7 Days, Last 30 Days, and This Year.
+    Each function calculates the appropriate start and end dates and applies the quick range.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const handleTodaySearch = () => {
     const today = formatDateInputValue(new Date());
     applyQuickRange(today, today);
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle quick date range search for the last 7 days.
+    It calculates the start date as 6 days before today and applies the quick range.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const handleLast7DaysSearch = () => {
     const end = new Date();
     const start = new Date();
@@ -182,6 +250,10 @@ const DispatcherList = () => {
     );
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle quick date range search for the last 30 days.
+    It calculates the start date as 29 days before today and applies the quick range.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const handleLast30DaysSearch = () => {
     const end = new Date();
     const start = new Date();
@@ -193,6 +265,10 @@ const DispatcherList = () => {
     );
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle quick date range search for This Year.
+    It calculates the start date as the first day of the current year and applies the quick range.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const handleThisYearSearch = () => {
     const end = new Date();
     const start = new Date(end.getFullYear(), 0, 1);
@@ -203,24 +279,41 @@ const DispatcherList = () => {
     );
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Prepare the dispatcher data for rendering, including filtering, sorting, and calculating ranks.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const dispatchersWithGrades = dispatchers.map((dispatcher) => ({
     ...dispatcher,
     overallGrade:
       typeof dispatcher.overallGrade === "number" ? dispatcher.overallGrade : 0,
   }));
+
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Calculate the total number of grades across all dispatchers for display purposes.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const totalStationCalls = dispatchersWithGrades.reduce(
     (sum, dispatcher) => sum + (dispatcher.numGrades ?? 0),
     0
   );
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Filter the dispatchers based on the search query, matching dispatcher names case-insensitively.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const filteredDispatchers = dispatchersWithGrades.filter((dispatcher) =>
     dispatcher.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Identify the top 3 dispatchers based on their overall grades for display purposes.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const topDispatchers = [...dispatchersWithGrades]
     .sort(sortByGradeDescending)
     .slice(0, 3);
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Sort the filtered dispatchers based on the selected sort field and direction.
+    If sorting by grade, it falls back to sorting by name in ascending order for dispatchers with the same grade.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const sortedDispatchers = [...filteredDispatchers].sort((a, b) => {
     if (sortField === "grade") {
       if (a.overallGrade !== b.overallGrade) {
@@ -228,7 +321,7 @@ const DispatcherList = () => {
           ? b.overallGrade - a.overallGrade
           : a.overallGrade - b.overallGrade;
       }
-
+      
       return compareByNameAsc(a, b);
     }
 
@@ -237,12 +330,18 @@ const DispatcherList = () => {
       : compareByNameAsc(b, a);
   });
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Create a map of dispatcher IDs to their ranks based on overall grades.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const gradeRankById = new Map(
     [...filteredDispatchers]
       .sort(sortByGradeDescending)
       .map((dispatcher, index) => [dispatcher.id, index + 1] as const)
   );
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Build the URL for a specific dispatcher's records page, including the current start and end date filters as query parameters.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const buildDispatcherHref = (dispatcherName: string) => {
     const query = new URLSearchParams();
 

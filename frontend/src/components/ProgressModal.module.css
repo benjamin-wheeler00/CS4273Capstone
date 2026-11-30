@@ -1,3 +1,6 @@
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Function to export the provided call records by generating an HTML representation and opening it in a new browser tab for printing or saving as a PDF.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 .modalOverlay {
     position: fixed;
     top: 0;

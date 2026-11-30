@@ -1,7 +1,17 @@
+/* frontend/src/components/TranscriptPlayer/TranscriptPlayer.tsx ------------------------------------------------------------------------------------------
+
+  This file contains the TranscriptPlayer component for displaying and editing transcript segments.
+  It allows users to view the transcript, edit segments, and highlight the active segment based on the current time.
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 "use client";
 import styles from "./TranscriptPlayer.module.css";
 import { useRef, useEffect, useState } from "react";
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Define the TranscriptSegment interface representing a single segment of the transcript.
+  It includes optional speaker and text properties, as well as required start and end times.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 interface TranscriptSegment {
   speaker?: string;
   text?: string;
@@ -9,11 +19,19 @@ interface TranscriptSegment {
   end: number;
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Define the TranscriptData interface representing the data structure for the transcript.
+  It includes an optional array of TranscriptSegment objects.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 interface TranscriptData {
   agent_name?: string;
   segments?: TranscriptSegment[];
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Define the TranscriptPlayerProps interface representing the props for the TranscriptPlayer component.
+  It includes optional transcriptData, required currentTime, and optional callback functions.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 interface TranscriptPlayerProps {
   transcriptData?: TranscriptData | string | null;
   currentTime: number;
@@ -21,6 +39,10 @@ interface TranscriptPlayerProps {
   dispatcherName?: string;
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  TranscriptPlayer component that displays and allows editing of transcript segments.
+  It highlights the active segment based on the current time and provides editing functionality.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 function TranscriptPlayer({
   transcriptData,
   currentTime,

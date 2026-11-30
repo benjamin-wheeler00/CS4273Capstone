@@ -1,3 +1,10 @@
+/*frontend/src/components/navbar.tsx  --------------------------------------------------------------------------------------------------------------------------
+
+  This file contains the Navbar component for the application.
+  It provides navigation links to different pages, including Evaluate, Records, and Help.
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
+
 "use client";
 import Link from "next/link";
 import React from "react";
@@ -11,6 +18,9 @@ import recordsIconBlack from "@/../public/records-icon-black.svg";
 import helpIconWhite from "@/../public/help-icon-white.svg";
 import helpIconBlack from "@/../public/help-icon-black.svg";
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Define the Navbar component that provides navigation links to different pages in the application.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const Navbar = () => {
   const pathname = usePathname();
 
@@ -23,7 +33,9 @@ const Navbar = () => {
           ? "Help"
           : "";
 
-  // Create NavBar Component
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Define the JSX structure for the Navbar component, including the logo and navigation links with active state styling.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   return (
     <>
       <div className="w-[180px] sm:w-[220px] md:w-[260px] lg:w-[290px] min-h-screen bg-[#002d62] flex flex-col sticky top-0">

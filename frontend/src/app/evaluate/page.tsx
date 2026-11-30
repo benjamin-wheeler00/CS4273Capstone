@@ -1,5 +1,15 @@
+/* frontend/src/app/evaluate/page.tsx--------------------------------------------------------------------------------------------------------------------
+
+  This file contains the Evaluate page component for the application.
+  It allows users to upload a file and evaluate it.
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
+
 import UploadFileContainer from "@/components/uploadFileContainer";
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Function that defines the Evaluate page for the application. 
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 export default function EvaluatePage() {
   return (
     <div className="flex flex-col items-center h-screen mt-10">

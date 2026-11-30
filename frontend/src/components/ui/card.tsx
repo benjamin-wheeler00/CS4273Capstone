@@ -1,7 +1,18 @@
+/* frontend/src/components/ui/card.tsx -------------------------------------------------------------------------------------------------------------------------------------------------------
+
+  This file contains the Card component and its subcomponents for the application.
+  It defines a customizable card layout with header, title, description, action, content, and footer sections.
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
+
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Card function that renders a customizable card layout with various sections.
+  It supports additional props and class names for styling.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -15,6 +26,10 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  CardHeader function that renders the header section of the card.
+  It supports additional props and class names for styling.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -28,6 +43,10 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  CardTitle function that renders the title section of the card.
+  It supports additional props and class names for styling.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -38,6 +57,10 @@ function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  CardDescription function that renders the description section of the card.
+  It supports additional props and class names for styling.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -48,6 +71,10 @@ function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  CardAction function that renders the action section of the card.
+  It supports additional props and class names for styling.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 function CardAction({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -61,6 +88,10 @@ function CardAction({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  CardContent function that renders the content section of the card.
+  It supports additional props and class names for styling.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -71,6 +102,10 @@ function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  CardFooter function that renders the footer section of the card.
+  It supports additional props and class names for styling.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -81,6 +116,9 @@ function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Export the Card component and its subcomponents for use in other parts of the application.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 export {
   Card,
   CardHeader,

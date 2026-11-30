@@ -1,7 +1,18 @@
+/* fronted/src/components/ui/input.tsx -------------------------------------------------------------------------------------------------------------------------------------------------------
+
+  This file contains the Input component for the application.
+  It defines a customizable input field with various props and styling options.
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
+
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Input function that renders a customizable input field with various props and styling options.
+  It supports additional props and class names for styling.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   return (
     <input

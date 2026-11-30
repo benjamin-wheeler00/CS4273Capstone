@@ -1,14 +1,28 @@
+/* frontend/src/components/uploadFileContainer.tsx -----------------------------------------------------------------------------------------------------
+  
+  This file contains the UploadFileContainer component for the application.
+  It allows users to upload zip and JSON files for analysis, handles file selection,
+  drag-and-drop functionality, and displays upload progress.
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
+
 "use client";
 import React, { useEffect, useRef, useState } from "react";
 import { uploadFileForAnalysis, uploadTranscriptForAnalysis } from "@/lib/api";
 import ProgressModal from "./ProgressModal";
 import { useRouter } from "next/navigation";
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Define an interface for the upload target, which includes the dispatcher ID and record name.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 interface UploadTarget {
   dispatcherId: string;
   recordName: string;
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  UploadFileContainer component that handles file uploads, drag-and-drop functionality, and displays upload progress.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const UploadFileContainer = () => {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [dragActive, setDragActive] = useState(false);
@@ -20,15 +34,20 @@ const UploadFileContainer = () => {
   const [currentFileStartTime, setCurrentFileStartTime] = useState<number | null>(null);
   const [elapsedNow, setElapsedNow] = useState<number>(Date.now());
   const router = useRouter();
-  // Define allowed file types
   const allowedTypes = [".zip", ".json"];
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle file selection, validating file types and updating the selected files state.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const handleFileSelect = (files: FileList | null) => {
     if (!files) return;
 
     const validFiles: File[] = [];
     const invalidFiles: string[] = [];
 
+    /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Validate each selected file against the allowed types and categorize them as valid or invalid.
+    -------------------------------------------------------------------------------------------------------------------------------------------------------*/
     Array.from(files).forEach((file) => {
       const fileExtension = "." + file.name.split(".").pop()?.toLowerCase();
       if (allowedTypes.includes(fileExtension)) {
@@ -37,7 +56,9 @@ const UploadFileContainer = () => {
         invalidFiles.push(file.name);
       }
     });
-
+    /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+      Alert the user if there are any invalid files and display the allowed file types.
+    -------------------------------------------------------------------------------------------------------------------------------------------------------*/
     if (invalidFiles.length > 0) {
       alert(
         `The following files are not supported: ${invalidFiles.join(
@@ -49,6 +70,9 @@ const UploadFileContainer = () => {
     setSelectedFiles((prev) => [...prev, ...validFiles]);
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle drag events to provide visual feedback for drag-and-drop functionality.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -59,6 +83,9 @@ const UploadFileContainer = () => {
     }
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle file drop events, preventing default behavior and processing the dropped files.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -69,10 +96,16 @@ const UploadFileContainer = () => {
     }
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Remove a file from the selected files list based on its index.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const removeFile = (index: number) => {
     setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Format file size in a human-readable format (Bytes, KB, MB, GB).
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const formatFileSize = (bytes: number) => {
     if (bytes === 0) return "0 Bytes";
     const k = 1024;
@@ -81,9 +114,15 @@ const UploadFileContainer = () => {
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Update the elapsed time every second while uploading to provide real-time feedback to the user.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   useEffect(() => {
     if (!isUploading) return;
 
+    /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+      Update the elapsed time every second while uploading
+    -------------------------------------------------------------------------------------------------------------------------------------------------------*/
     const intervalId = window.setInterval(() => {
       setElapsedNow(Date.now());
     }, 1000);
@@ -91,9 +130,13 @@ const UploadFileContainer = () => {
     return () => window.clearInterval(intervalId);
   }, [isUploading]);
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Format elapsed time in milliseconds to a human-readable format (HH:MM:SS or MM:SS).
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const formatElapsedTime = (ms: number | null) => {
     if (!ms || ms < 0) return "00:00";
 
+    
     const totalSeconds = Math.floor(ms / 1000);
     const hours = Math.floor(totalSeconds / 3600);
     const minutes = Math.floor((totalSeconds % 3600) / 60);
@@ -110,6 +153,9 @@ const UploadFileContainer = () => {
       .padStart(2, "0")}`;
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Calculate the total elapsed time and current file elapsed time for display in the progress modal.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const totalElapsedTime = formatElapsedTime(
     totalStartTime ? elapsedNow - totalStartTime : null
   );
@@ -118,7 +164,9 @@ const UploadFileContainer = () => {
     currentFileStartTime ? elapsedNow - currentFileStartTime : null
   );
 
-  // Handle one file end-to-end: transcribe (if zip), grade, and persist all in one call.
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle one file end-to-end: transcribe (if zip), grade, and persist all in one call.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const uploadAndGradeFile = async (
     file: File,
     index: number,
@@ -129,6 +177,9 @@ const UploadFileContainer = () => {
     const isZip = file.name.endsWith(".zip");
     const isJson = file.name.endsWith(".json");
 
+    /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+      Handle zip files: transcribe and grade.
+    -------------------------------------------------------------------------------------------------------------------------------------------------------*/
     if (isZip) {
       setUploadProgress(
         `Transcribing and grading ${file.name} (${index + 1}/${total})...`
@@ -136,15 +187,20 @@ const UploadFileContainer = () => {
       const result = await uploadFileForAnalysis(file);
       const { dispatcherName } = result;
 
-      // Extract folder structure to build foldername
-      // Format: output/{dispatcherName}/{date}_{time}_{nature_code}/
-      // We need the last two path components for foldername
+      /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+        Extract folder structure to build foldername
+        Format: output/{dispatcherName}/{date}_{time}_{nature_code}/
+        We need the last two path components for foldername
+      -------------------------------------------------------------------------------------------------------------------------------------------------------*/
       const pathParts = result.outputDestination
         .replace(/\\/g, "/")
         .split("/")
         .filter((p: string) => p);
       const folderName = pathParts[pathParts.length - 1];
 
+      /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+        Update progress percentage based on the current file index and total files.
+      -------------------------------------------------------------------------------------------------------------------------------------------------------*/
       setProgressPercentage(Math.round(((index + 1) / total) * 100));
       return {
         dispatcherId: dispatcherName,
@@ -155,22 +211,29 @@ const UploadFileContainer = () => {
         `Grading ${file.name} (${index + 1}/${total})...`
       );
 
-      // Read JSON file and send as request body
+      /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+        Read JSON file and send as request body
+      -------------------------------------------------------------------------------------------------------------------------------------------------------*/
       const fileContent = await file.text();
       const jsonData = JSON.parse(fileContent);
 
       const result = await uploadTranscriptForAnalysis(jsonData);
       const { dispatcherName } = result;
 
-      // Extract folder structure to build foldername
-      // Format: output/{dispatcherName}/{date}_{time}_{nature_code}/
-      // We need the last two path components for foldername
+      /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+        Extract folder structure to build foldername
+        Format: output/{dispatcherName}/{date}_{time}_{nature_code}/
+        We need the last two path components for foldername
+      -------------------------------------------------------------------------------------------------------------------------------------------------------*/
       const pathParts = result.outputDestination
         .replace(/\\/g, "/")
         .split("/")
         .filter((p: string) => p);
       const folderName = pathParts[pathParts.length - 1];
 
+      /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+        Update progress percentage based on the current file index and total files.
+      -------------------------------------------------------------------------------------------------------------------------------------------------------*/
       setProgressPercentage(Math.round(((index + 1) / total) * 100));
       return {
         dispatcherId: dispatcherName,
@@ -181,6 +244,9 @@ const UploadFileContainer = () => {
     }
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Handle the upload process for all selected files, including validation, progress tracking, and navigation to the results page.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const handleUpload = async () => {
     if (selectedFiles.length === 0) {
       alert("Please select at least one zip or json file to upload.");
@@ -196,7 +262,9 @@ const UploadFileContainer = () => {
     setCurrentFileStartTime(startedAt);
 
     try {
-      // Single unified upload + transcription + grading pipeline
+      /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+        Single unified upload + transcription + grading pipeline
+      -------------------------------------------------------------------------------------------------------------------------------------------------------*/
       let firstTarget: UploadTarget | null = null;
       for (const [index, file] of selectedFiles.entries()) {
         const target = await uploadAndGradeFile(file, index, selectedFiles.length);
@@ -208,6 +276,9 @@ const UploadFileContainer = () => {
       setUploadProgress("Processing complete!");
       setCurrentFileStartTime(null);
 
+      /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+        Navigate to the first uploaded file's results page after a short delay to allow users to see the completion message.
+      -------------------------------------------------------------------------------------------------------------------------------------------------------*/
       setTimeout(() => {
         if (firstTarget) {
           router.push(
@@ -230,6 +301,9 @@ const UploadFileContainer = () => {
     }
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Render the UploadFileContainer component, including the drag-and-drop area, file input, selected files list, upload progress, and upload button.
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   return (
     <div className="w-full max-w-2xl mx-auto p-6">
       <div className="mb-4">

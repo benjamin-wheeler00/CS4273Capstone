@@ -1,5 +1,16 @@
+/* frontend/src/components/PrintRecord.tsx -------------------------------------------------------------------------------------------------------------------------------------------
+
+  This file contains the PrintRecord component for exporting and printing call records.
+  It provides functionality to format call records into an HTML structure suitable for printing or saving as a PDF.
+  It includes utility functions for formatting time, determining status and grade colors, escaping HTML, and normalizing display values.
+
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+
 "use client";
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Define the structure of a transcript segment, which includes optional speaker and text, as well as start and end times.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 interface TranscriptSegment {
   speaker?: string;
   text?: string;
@@ -7,10 +18,16 @@ interface TranscriptSegment {
   end: number;
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Define the structure of transcript data, which may contain an array of transcript segments.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 export interface TranscriptData {
   segments?: TranscriptSegment[];
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Define the structure of a print call record, which includes various details about the call, grading results, and transcript data.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 export interface PrintCallRecord {
   transcriptFilename: string;
   gradeFilename?: string;
@@ -27,6 +44,9 @@ export interface PrintCallRecord {
   transcriptData: TranscriptData | null;
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Utility function to format time in seconds into a "MM:SS" string format.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const formatTime = (seconds: number): string => {
   const m = Math.floor(seconds / 60)
     .toString()
@@ -37,6 +57,9 @@ const formatTime = (seconds: number): string => {
   return `${m}:${s}`;
 };
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Utility function to determine the color associated with a given status string.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const getStatusColor = (status: string): string => {
   const s = status.trim().toLowerCase();
   if (s === "asked correctly" || s === "obvious") return "#16a34a";
@@ -45,12 +68,18 @@ const getStatusColor = (status: string): string => {
   return "#6b7280";
 };
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Utility function to determine the color associated with a given grade percentage.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const getGradeColor = (pct: number): string => {
   if (pct >= 80) return "#16a34a";
   if (pct >= 50) return "#d97706";
   return "#dc2626";
 };
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Utility function to escape HTML special characters in a string to prevent XSS attacks.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const escapeHtml = (value: unknown): string =>
   String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -59,14 +88,20 @@ const escapeHtml = (value: unknown): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Utility function to format multiline text into HTML by escaping special characters and replacing newlines with <br /> tags.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const formatMultilineHtml = (value?: string): string => {
   if (!value) {
     return "";
   }
-
   return escapeHtml(value).replace(/\r?\n/g, "<br />");
 };
 
+
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Utility function to normalize a value for display, handling strings, numbers, and objects with id or code properties.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 const normalizeDisplayValue = (value: unknown): string => {
   if (typeof value === "string" || typeof value === "number") {
     return String(value);
@@ -103,6 +138,9 @@ const normalizeDisplayValue = (value: unknown): string => {
   return "";
 };
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------
+  Function to build an HTML string representation of the provided call records, including grading results and transcript data.
+-------------------------------------------------------------------------------------------------------------------------------------------*/
 const buildHtml = (records: PrintCallRecord[]): string => {
   const callSections = records
     .map((record, index) => {
@@ -287,6 +325,9 @@ const buildHtml = (records: PrintCallRecord[]): string => {
 </html>`;
 };
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Function to export the provided call records by generating an HTML representation and opening it in a new browser tab for printing or saving as a PDF.
+---------------------------------------------------------------------------------------------------------------------------------------------------------*/
 export const exportRecord = (records: PrintCallRecord[]): void => {
   const html = buildHtml(records);
   const blob = new Blob([html], { type: "text/html" });

@@ -1,7 +1,16 @@
+/* frontend/src/components/ProgressModal.tsx -------------------------------------------------------------------------------------------------------------------------------------------
+
+  This file contains the ProgressModal component for displaying upload progress. 
+  It shows the current step, progress percentage, and elapsed time for file uploads.
+  
+ -------------------------------------------------------------------------------------------------------------------------------------------*/
 "use client";
 import React from "react";
 import styles from "./ProgressModal.module.css";
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------
+ Define the props for the ProgressModal component.
+ ------------------------------------------------------------------------------------------------------------------------------------------- */
 interface ProgressModalProps {
   title: string;
   oneFile: boolean;
@@ -13,6 +22,9 @@ interface ProgressModalProps {
   showProgressBar?: boolean;
 }
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------
+ ProgressModal component that displays the upload progress in a modal.
+ ------------------------------------------------------------------------------------------------------------------------------------------- */
 const ProgressModal: React.FC<ProgressModalProps> = ({
   title,
   oneFile,
@@ -25,6 +37,9 @@ const ProgressModal: React.FC<ProgressModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------
+  Render the modal with the provided props, including title, progress bar, current step, and elapsed time.
+  ------------------------------------------------------------------------------------------------------------------------------------------- */
   return (
     <div className={styles.modalOverlay}>
       <div className={styles.modalContent}>

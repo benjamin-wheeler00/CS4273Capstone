@@ -1,15 +1,38 @@
+/* fronted/src/app/help/page.tsx -------------------------------------------------------------------------------------------------------------------------------------------------------
+
+  This file contains the Help page component for the application.
+  It provides a user interface for accessing help resources, including settings, EMS protocol book,
+  and other help topics. The page is structured with tabs for easy navigation and expandable sections for detailed information.
+  
+  The component uses React's useState hook to manage the active tab and the open state of individual help items.
+  It also imports a ProtocolBook component to display the EMS protocol book content.
+  The page is styled with Tailwind CSS classes for a responsive and user-friendly layout.
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
+
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Client component that displays a help center with different tabs for settings, EMS protocol book, and other help resources.
+-------------------------------------------------------------------------------------------------------------------------------------------------------*/
 "use client";
 import React, { useState } from "react";
 import ProtocolBook from "@/components/ProtocolBook";
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------------
+  Function renders the Help page with tabs for Settings, EMS Protocol Book, and Other Help. 
+  Each tab contains relevant information and can be expanded or collapsed. 
+ -------------------------------------------------------------------------------------------------------------------------------------------------------*/
 export default function Help() {
   const [activeTab, setActiveTab] = useState<"settings" | "ems" | "other">(
     "settings"
   );
 
-  const [openSettingsItem, setOpenSettingsItem] = useState<string | null>(null);
-  const [openOtherItem, setOpenOtherItem] = useState<string | null>(null);
+  const [openSettingsItem, setOpenSettingsItem] = useState<string | null>(null);   // track which settings item is currently open
+  const [openOtherItem, setOpenOtherItem] = useState<string | null>(null);         // track which other help item is currently open
 
+
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Sample data for settings items
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const settingsItems = [
     {
       id: "profile",
@@ -39,6 +62,11 @@ export default function Help() {
     },
   ];
 
+
+
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Sample data for other help items
+  -------------------------------------------------------------------------------------------------------------------------------------------------------*/
   const otherItems = [
     {
       id: "faq",
@@ -66,6 +94,9 @@ export default function Help() {
     },
   ];
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Function to toggle the open state of a help item based on its type (settings or other)
+  ------------------------------------------------------------------------------------------------------------------------------------------------------- */
   const toggleItem = (id: string, type: "settings" | "other") => {
     if (type === "settings") {
       setOpenSettingsItem(openSettingsItem === id ? null : id);
@@ -74,12 +105,16 @@ export default function Help() {
     }
   };
 
+  /*-------------------------------------------------------------------------------------------------------------------------------------------------------
+    Render the Help page with tabs and content based on the active tab and open items.
+  ------------------------------------------------------------------------------------------------------------------------------------------------------- */
   return (
+
+    /* Main container for the Help page with responsive padding and centered layout. */
     <div className="min-h-screen bg-gray-50 p-4 md:p-8 max-w-6xl mx-auto">
       <h1 className="text-4xl font-extrabold mb-6" style={{ color: "#002d62" }}>
         Help Center
       </h1>
-
       {/* Tabs */}
       <div className="flex space-x-4 mb-6 border-b border-gray-300">
         <button

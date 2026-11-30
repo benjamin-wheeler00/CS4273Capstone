@@ -1,3 +1,9 @@
+/* frontend/src/components/ProtocolBook.tsx -------------------------------------------------------------------------------------------------------------------------------------------
+ 
+  This file contains the ProtocolBook component for displaying a list of protocols and their associated questions.
+
+ -------------------------------------------------------------------------------------------------------------------------------------------*/
+
 "use client";
 import React, { useState } from "react";
 import GradingCriteria from "./GradingCriteria";
@@ -5,7 +11,9 @@ import GradingCriteria from "./GradingCriteria";
 const PRIMARY_NAVY = "#002d62";
 const ROUNDING_CLASS = "rounded-[10px]";
 
-//Protocol Data Array (Protocols and Questions) 
+/*-------------------------------------------------------------------------------------------------------------------------------------------
+  Protocol Data Array (Protocols and Questions) 
+------------------------------------------------------------------------------------------------------------------------------------------- */
 export const protocols = [
   {
     id: "0",
@@ -573,6 +581,9 @@ export const protocols = [
   },
 ];
 
+/*-------------------------------------------------------------------------------------------------------------------------------------------------
+Component displays a list of protocols and their associated questions. Users can search for protocols, view details, and close the modal when done.
+---------------------------------------------------------------------------------------------------------------------------------------------------*/
 const ProtocolBook = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedProtocol, setSelectedProtocol] = useState<null | typeof protocols[0]>(null);
