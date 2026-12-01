@@ -630,9 +630,10 @@ const DispatcherDetails = ({
     backQuery.set("endDate", endDate);
   }
 
+  const dispatcherHref = `/records/${encodeURIComponent(activeDispatcher.id)}`;
   const backHref = backQuery.toString()
-    ? `/records?${backQuery.toString()}`
-    : "/records";
+    ? `${dispatcherHref}?${backQuery.toString()}`
+    : dispatcherHref;
 
   const persistCurrentGrades = async (
     options?: {
@@ -1153,7 +1154,7 @@ const handlePrintAll = async () => {
       {/* Header */}
       <div className="mb-6">
         <Link href={backHref} className="text-blue-500 hover:underline">
-          ← Back to Dispatchers
+          ← Back to Dispatcher
         </Link>
 
         <h1 className="text-3xl font-bold mt-4">

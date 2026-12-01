@@ -6,6 +6,7 @@ import Link from "next/link";
 
 import { Dispatcher } from "@/types/dispatcher";
 import DispatcherDetails from "@/components/dispatcherDetails";
+import DispatcherOverview from "@/components/DispatcherOverview";
 import {
   fetchDispatcherRecords,
   fetchDispatcherRecordDetails,
@@ -140,6 +141,10 @@ const DispatcherDetailsPage = ({
         </Link>
       </div>
     );
+  }
+
+  if (!recordName) {
+    return <DispatcherOverview dispatcher={dispatcher} startDate={startDate} endDate={endDate} />;
   }
 
   return (
