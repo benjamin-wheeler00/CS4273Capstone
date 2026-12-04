@@ -119,7 +119,6 @@ const PlayerController = forwardRef<PlayerControllerHandle, PlayerControllerProp
       const refreshed = await fetchBackendFile<TranscriptData>(transcriptFile);
       setTranscription(refreshed);
       setEditableTranscription(refreshed);
-      setCurrentTime(0);
       return true;
     } catch (error) {
       console.error("Error saving transcription:", error);
@@ -140,6 +139,7 @@ const PlayerController = forwardRef<PlayerControllerHandle, PlayerControllerProp
   return (
     <>
       <TranscriptPlayer
+        key={transcriptFile}
         transcriptData={
           editable ? editableTranscription || transcription || undefined : transcription || undefined
         }

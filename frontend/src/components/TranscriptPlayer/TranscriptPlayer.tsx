@@ -106,15 +106,15 @@ function TranscriptPlayer({
     }
   }
 
+  // Close an open segment editor when editing is turned off. Scroll position is kept;
+  // the parent remounts this component (key) when a different transcript file loads.
+  const canEdit = Boolean(onEditSegment);
   useEffect(() => {
-    const box = chatBoxRef.current;
-    if (box) {
-      box.scrollTop = 0;
-    }
+    if (canEdit) return;
     setEditingIndex(null);
     setEditSpeaker("");
     setEditText("");
-  }, [transcriptData]);
+  }, [canEdit]);
 
   // Explicit timestamp jumps reveal the target even when transcript filters hide it.
   useEffect(() => {
