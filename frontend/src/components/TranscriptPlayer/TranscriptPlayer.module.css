@@ -90,6 +90,43 @@
   margin-bottom: 4px;
 }
 
+/* Bubbles that jump the audio to their start time when clicked. */
+.seekableBubble {
+  cursor: pointer;
+}
+
+.seekableBubble:hover {
+  filter: brightness(0.95);
+}
+
+.bubbleHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.timestampButton {
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.timestampButton:hover {
+  text-decoration: underline;
+}
+
+.timestampButton:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 1px;
+}
+
 .editButton {
   margin-top: 10px;
   padding: 6px 10px;

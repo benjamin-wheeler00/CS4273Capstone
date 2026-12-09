@@ -50,7 +50,7 @@ const PlayerController = forwardRef<PlayerControllerHandle, PlayerControllerProp
     null
   );
   const [currentTime, setCurrentTime] = useState(0);
-  const [seekRequest, setSeekRequest] = useState<{ seconds: number } | null>(null);
+  const [seekRequest, setSeekRequest] = useState<{ seconds: number; fromTranscript?: boolean } | null>(null);
   const [transcriptionLoaded, setTranscriptionLoaded] = useState(false);
 
   // Load exact backend record files when provided
@@ -126,6 +126,13 @@ const PlayerController = forwardRef<PlayerControllerHandle, PlayerControllerProp
     }
   }, [editable, editableTranscription, transcriptFile]);
 
+  // A clicked transcript bubble jumps the audio to that segment's start.
+  const seekFromTranscript = (seconds: number) => {
+    if (!Number.isFinite(seconds) || seconds < 0) return;
+    setCurrentTime(seconds);
+    setSeekRequest({ seconds, fromTranscript: true });
+  };
+
   useImperativeHandle(ref, () => ({
     saveTranscriptChanges,
     getTranscriptData: () => editableTranscription || transcription,
@@ -146,6 +153,7 @@ const PlayerController = forwardRef<PlayerControllerHandle, PlayerControllerProp
         currentTime={currentTime}
         seekRequest={seekRequest}
         onEditSegment={editable ? handleEditSegment : undefined}
+        onSeek={fileURL ? seekFromTranscript : undefined}
         dispatcherName={resolvedDispatcherName}
       />
       {fileURL && <AudioPlayer path={fileURL} onProgress={setCurrentTime} seekRequest={seekRequest} />}

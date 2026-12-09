@@ -17,16 +17,25 @@ interface TranscriptData {
 interface TranscriptPlayerProps {
   transcriptData?: TranscriptData | string | null;
   currentTime: number;
-  seekRequest?: { seconds: number } | null;
+  seekRequest?: { seconds: number; fromTranscript?: boolean } | null;
   onEditSegment?: (index: number, speaker: string, text: string) => void;
+  // Called when a bubble is clicked; omitted when there is no audio to jump in.
+  onSeek?: (seconds: number) => void;
   dispatcherName?: string;
 }
+
+// Formats seconds as m:ss for the bubble timestamp.
+const formatTimestamp = (seconds: number) => {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
 
 function TranscriptPlayer({
   transcriptData,
   currentTime,
   seekRequest,
   onEditSegment,
+  onSeek,
   dispatcherName,
 }: TranscriptPlayerProps) {
   const chatBoxRef = useRef<HTMLDivElement>(null);
@@ -89,9 +98,21 @@ function TranscriptPlayer({
     cancelEdit();
   };
 
-  let activeIndex = messages.findIndex(
-    (message) => currentTime >= message.start && currentTime <= message.end
-  );
+  const seekToMessage = (start: number) => {
+    // Selecting text inside a bubble should not move the audio.
+    if (window.getSelection()?.toString()) return;
+    onSeek?.(start);
+  };
+
+  // Prefer the latest segment that has started, so a segment that begins exactly
+  // where the previous one ends is highlighted when its bubble is clicked.
+  let activeIndex = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (currentTime >= messages[i].start && currentTime <= messages[i].end) {
+      activeIndex = i;
+      break;
+    }
+  }
 
   if (activeIndex === -1) {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -117,8 +138,9 @@ function TranscriptPlayer({
   }, [canEdit]);
 
   // Explicit timestamp jumps reveal the target even when transcript filters hide it.
+  // A clicked bubble is already visible, so its jump keeps the current filters.
   useEffect(() => {
-    if (!seekRequest) return;
+    if (!seekRequest || seekRequest.fromTranscript) return;
     setSearchText("");
     setDispatcherOnly(false);
   }, [seekRequest]);
@@ -185,8 +207,18 @@ function TranscriptPlayer({
                                   message.id === activeIndex
                                     ? styles.activeBubble
                                     : ""
-                                } 
+                                }
+                                ${
+                                  onSeek && editingIndex !== message.id
+                                    ? styles.seekableBubble
+                                    : ""
+                                }
                             `}
+              onClick={
+                onSeek && editingIndex !== message.id
+                  ? () => seekToMessage(message.start)
+                  : undefined
+              }
             >
               {editingIndex === message.id ? (
                 <>
@@ -216,11 +248,29 @@ function TranscriptPlayer({
                 </>
               ) : (
                 <>
-                  <div className={styles.speaker}>{displaySpeaker(message.speaker)}</div>
+                  <div className={styles.bubbleHeader}>
+                    <span className={styles.speaker}>{displaySpeaker(message.speaker)}</span>
+                    {onSeek && (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onSeek(message.start);
+                        }}
+                        aria-label={`Play from ${formatTimestamp(message.start)}`}
+                        className={styles.timestampButton}
+                      >
+                        {formatTimestamp(message.start)}
+                      </button>
+                    )}
+                  </div>
                   <div>{message.text}</div>
                   {onEditSegment && (
                     <button
-                      onClick={() => startEdit(message.id, message.speaker, message.text)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        startEdit(message.id, message.speaker, message.text);
+                      }}
                       className={styles.editButton}
                     >
                       Edit
