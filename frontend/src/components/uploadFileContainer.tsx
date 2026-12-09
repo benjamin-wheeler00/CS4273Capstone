@@ -114,6 +114,7 @@ export default function UploadFileContainer() {
     </section>}
     <section aria-label="Processing jobs" className="space-y-3">
       <h3 className="font-semibold">Processing queue</h3>
+      <p className="text-xs text-gray-500">Completed and failed jobs leave this list automatically one hour after they finish. Graded calls stay in Records.</p>
       {queueError && <p role="status" className="text-sm text-amber-700">{queueError}</p>}
       {!jobs.length && <p className="text-sm text-gray-500">No files queued yet.</p>}
       <ul className="space-y-2">

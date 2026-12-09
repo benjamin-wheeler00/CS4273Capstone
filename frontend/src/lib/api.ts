@@ -122,6 +122,7 @@ export interface UploadJob {
   status: "queued" | "processing" | "completed" | "failed";
   step: string;
   created_at: string;
+  finished_at?: string;
   error?: string;
   result?: { outputDestination: string; dispatcherName: string };
 }
@@ -141,7 +142,6 @@ export async function uploadFileForAnalysis(file: File, natureCode: string): Pro
 export async function fetchUploadJobs(): Promise<UploadJob[]> {
   return fetchJson<UploadJob[]>("/api/upload/jobs");
 }
-
 /**
  * Calculate a grade from the API response
  * Simply returns the grade_percentage that the backend already calculated

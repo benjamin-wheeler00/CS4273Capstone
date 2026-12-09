@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { fetchUploadJobs, UploadJob, uploadFileForAnalysis } from "@/lib/api";
 
 const QueueContext = createContext<{
@@ -25,6 +25,10 @@ export function jobRecordUrl(job: UploadJob) {
 export function ProcessingQueueProvider({ children }: { children: React.ReactNode }) {
   const [jobs, setJobs] = useState<UploadJob[]>([]);
   const [error, setError] = useState("");
+  // Jobs this tab uploaded that no backend list has included yet. Only these are kept
+  // when a list leaves them out, so jobs the backend clears automatically disappear here too.
+  const unseenIds = useRef(new Set<string>());
+
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -32,8 +36,9 @@ export function ProcessingQueueProvider({ children }: { children: React.ReactNod
       try {
         const next = await fetchUploadJobs();
         if (active) {
+          for (const job of next) unseenIds.current.delete(job.id);
           // A poll started before a new upload must not temporarily remove that job.
-          setJobs((previous) => [...next, ...previous.filter((job) => !next.some((item) => item.id === job.id))]);
+          setJobs((previous) => [...next, ...previous.filter((job) => unseenIds.current.has(job.id))]);
           setError("");
         }
       } catch {
@@ -48,6 +53,7 @@ export function ProcessingQueueProvider({ children }: { children: React.ReactNod
 
   const enqueue = useCallback(async (file: File, natureCode: string) => {
     const job = await uploadFileForAnalysis(file, natureCode);
+    unseenIds.current.add(job.id);
     setJobs((previous) => [...previous.filter((item) => item.id !== job.id), job]);
   }, []);
   const activeCount = jobs.filter((job) => ["queued", "processing"].includes(job.status)).length;

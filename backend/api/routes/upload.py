@@ -1,8 +1,10 @@
 # Standard library
 import json
+import os
 import shutil
 import zipfile
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from threading import Lock
 
@@ -235,13 +237,30 @@ def process_upload_job(job, progress):
 
 _job_queue = None
 _job_lock = Lock()
+DEFAULT_JOB_RETENTION_HOURS = 1
+
+
+def job_retention():
+    """
+    How long completed and failed jobs stay in the queue after they finish, from
+    UPLOAD_JOB_RETENTION_HOURS (default 1). 0 turns automatic cleanup off.
+    Queued and processing jobs are never removed.
+    """
+    raw = os.getenv("UPLOAD_JOB_RETENTION_HOURS", str(DEFAULT_JOB_RETENTION_HOURS))
+    try:
+        hours = float(raw)
+    except ValueError:
+        print(f"Invalid UPLOAD_JOB_RETENTION_HOURS '{raw}'; using {DEFAULT_JOB_RETENTION_HOURS}.")
+        hours = DEFAULT_JOB_RETENTION_HOURS
+    return timedelta(hours=hours) if hours > 0 else None
 
 
 def get_job_queue():
     global _job_queue
     with _job_lock:
         if _job_queue is None:
-            _job_queue = UploadJobs(OUTPUT_DIR / "_jobs", process_upload_job)
+            _job_queue = UploadJobs(OUTPUT_DIR / "_jobs", process_upload_job,
+                                    retention=job_retention(), staging_root=OUTPUT_DIR / "_tmp")
         return _job_queue
 
 

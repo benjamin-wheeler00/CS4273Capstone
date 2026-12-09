@@ -1,8 +1,10 @@
 """Exercise real staging, queueing, and record persistence without loading AI models."""
 
+from datetime import timedelta
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -87,6 +89,29 @@ class UploadQueueRouteTests(unittest.TestCase):
         self.assertEqual(len(grades), 2)
         for path in grades:
             self.assertEqual(json.loads(path.read_text())['nature_code_source'], 'manual')
+
+    def test_finished_jobs_leave_the_list_once_expired_but_active_jobs_stay(self):
+        with patch.object(self.routes, 'job_retention', return_value=timedelta(0)):
+            self.client.post('/api/upload?nature_code=1', json=self.transcript())
+            self.assertTrue(self.started.wait(5))
+            self.client.post('/api/upload?nature_code=2', json=self.transcript('second'))
+            jobs = self.client.get('/api/upload/jobs').json
+            self.assertEqual([job['status'] for job in jobs], ['processing', 'queued'])
+            self.shutdown()
+            self.assertEqual(self.client.get('/api/upload/jobs').json, [])
+        # The graded records themselves are kept.
+        self.assertEqual(len(list(Path(self.directory.name).glob('*/*/*grades.json'))), 2)
+
+    def test_retention_setting(self):
+        key = 'UPLOAD_JOB_RETENTION_HOURS'
+        cases = ((None, timedelta(hours=1)), ('0', None), ('2.5', timedelta(hours=2.5)),
+                 ('soon', timedelta(hours=1)))
+        for value, expected in cases:
+            with self.subTest(value=value), patch.dict(os.environ):
+                os.environ.pop(key, None)
+                if value is not None:
+                    os.environ[key] = value
+                self.assertEqual(self.routes.job_retention(), expected)
 
     def test_bad_json_is_rejected_without_a_job_and_good_json_file_is_queued(self):
         response = self.client.post('/api/upload', data={'nature_code': '1', 'file': (io.BytesIO(b'{broken'), 'bad.json')})
